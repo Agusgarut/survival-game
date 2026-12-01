@@ -37,6 +37,7 @@ export function createWolf(x, y, hp) {
     hurtFlash: 0,
     attackTimer: 0,
     howled: false,
+    hold: false, // staging screenshot: true = diam di tempat
     targetX: x, targetY: y,
   };
 }
@@ -46,6 +47,7 @@ export function createWolf(x, y, hp) {
 // mundur kalau kena pukul / kalau api menyala di dekatnya.
 export function updateWolf(wolf, dt, world, player, onBite) {
   if (wolf.state === 'dead' || wolf.state === 'trapped') return;
+  if (wolf.hold) return; // staging: diam di tempat (untuk screenshot)
   wolf.stateTimer -= dt;
   wolf.attackTimer = Math.max(0, wolf.attackTimer - dt);
   if (wolf.hurtFlash > 0) wolf.hurtFlash -= dt * 4;

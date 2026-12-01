@@ -391,6 +391,16 @@ function applyShot() {
       palm.shake = 0.7;
       world.burstLeaves(palm.x, palm.y, 8);
     }
+    // burung & kupu-kupu di sekitar pemain (posisi FINAL) supaya kehidupan siang kebaca
+    world.birds.forEach((b, i) => {
+      b.x = player.x - 300 + i * 150;
+      b.y = player.y - 180 + (i % 2) * 90;
+      b.dir = i % 2 ? -1 : 1;
+    });
+    world.butterflies.forEach((bf, i) => {
+      bf.hx = player.x - 160 + i * 70;
+      bf.hy = player.y + 60 + (i % 3) * 50;
+    });
   } else if (shot === 'night') {
     world.time = 0.8;
     player.x = world.campfire.x - 90;
@@ -401,19 +411,30 @@ function applyShot() {
     world.campfire.lit = true;
     world.campfire.fuel = 80;
     world.shelterSite.stage = 2;
-    // 3 serigala mengendap di tepi cahaya api
+    // cegah spawn malam otomatis (yang dulu menaruh 2 serigala acak di luar frame)
+    state.lastSpawnNight = world.day;
+    // 5 serigala, SEMUANYA di dalam frame — ancaman kebaca sekali lirik.
+    // Posisi dihitung dari frame kamera (kamera = pemain - 640,360):
+    // zona aman layar x 80..1220, y 150..620 (bebas panel HUD, toast, objektif).
+    // Semua >170px dari api (di luar radius takut api). hold=true supaya
+    // tidak mengorbit keluar posisi sebelum frame diambil.
     const spots = [
-      { x: world.campfire.x + 190, y: world.campfire.y - 90, s: 'stalk' },
-      { x: world.campfire.x - 210, y: world.campfire.y - 40, s: 'approach' },
-      { x: world.campfire.x + 120, y: world.campfire.y + 180, s: 'stalk' },
+      { x: world.campfire.x - 270, y: world.campfire.y - 80 },
+      { x: world.campfire.x + 250, y: world.campfire.y - 90 },
+      { x: world.campfire.x - 300, y: world.campfire.y + 240 },
+      { x: world.campfire.x + 270, y: world.campfire.y + 210 },
+      { x: world.campfire.x, y: world.campfire.y + 300 },
     ];
     for (const sp of spots) {
       const w = createWolf(sp.x, sp.y);
-      w.state = sp.s;
+      w.state = 'stalk';
       w.stateTimer = 3;
-      w.walkPhase = 1.2;
+      w.walkPhase = 1.2 + Math.random();
+      w.facing = sp.x < player.x ? 1 : -1;
+      w.hold = true;
       state.wolves.push(w);
     }
+    setToast('🌙 5 serigala muncul dari hutan!', false);
     world.burstSparks(world.campfire.x, world.campfire.y, 12);
     world.burstSmoke(world.campfire.x, world.campfire.y);
   } else if (shot === 'build') {
@@ -422,18 +443,25 @@ function applyShot() {
     player.y = world.shelterSite.y + 60;
     player.facing = 1;
     player.swing = 0.5;
+    player.hasSpear = true;
     inv.wood = 6; inv.stone = 4; inv.fruit = 1;
-    world.shelterSite.stage = 2;
+    // shelter TAHAP 3 beratap daun + perangkap bersenjata di sampingnya
+    world.shelterSite.stage = 3;
     world.campfire.built = true;
     world.campfire.lit = true;
     world.campfire.fuel = 60;
+    world.traps.push({ x: world.shelterSite.x - 160, y: world.shelterSite.y + 110, armed: true, caught: null });
     state.showBuildMenu = true;
-    state.message = 'Tekan 2 untuk menyelesaikan atap shelter.';
+    state.message = 'Shelter lengkap + perangkap terpasang — siap hadapi malam.';
   } else if (shot === 'rain') {
     world.time = 0.35;
     world.rain.active = true;
-    world.rain.intensity = 0.8;
+    world.rain.intensity = 1.0;
     world.rain.duration = 60;
+    // kilat menyambar saat frame diambil (flash mereda pelan 0.35/dtk)
+    world.lightning.flash = 1;
+    world.lightning.timer = 3;
+    world.lightning.x = 0.62;
     player.x = world.campfire.x - 60;
     player.y = world.campfire.y + 40;
     inv.wood = 10; inv.stone = 6; inv.fruit = 4; inv.cooked = 2;
@@ -441,8 +469,8 @@ function applyShot() {
     world.campfire.built = true;
     world.campfire.lit = true;
     world.campfire.fuel = 70;
-    // hujan: partikel tetes di sekitar pemain
-    for (let i = 0; i < 60; i += 1) {
+    // hujan: partikel tetes di sekitar pemain (2x lipat, lebih rapat)
+    for (let i = 0; i < 120; i += 1) {
       world.spawnParticle({
         kind: 'rain', x: player.x + (Math.random() - 0.5) * 900, y: player.y - 360 + Math.random() * 500,
         vx: -30, vy: 520, life: 0.9, maxLife: 0.9, size: 9 + Math.random() * 7,

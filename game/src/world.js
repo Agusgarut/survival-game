@@ -64,11 +64,11 @@ export function createWorld(seed) {
   }));
 
   // --- Dekorasi: bunga, rumput, kerang, bintang laut, rumput laut di tepi ---
-  const flowers = scatter(46, 0.05, 0.9).map((p) => ({
+  const flowers = scatter(70, 0.05, 0.9).map((p) => ({
     x: p.x, y: p.y, hue: ['#ff7eb6', '#ffd23e', '#ff9e5e', '#c77dff'][Math.floor(rng() * 4)],
     phase: rng() * TAU,
   }));
-  const tufts = scatter(70, 0.05, 0.92).map((p) => ({ x: p.x, y: p.y, phase: rng() * TAU, s: 0.7 + rng() * 0.6 }));
+  const tufts = scatter(110, 0.05, 0.92).map((p) => ({ x: p.x, y: p.y, phase: rng() * TAU, s: 0.7 + rng() * 0.6 }));
   const shells = scatter(18, 0.86, 0.99).map((p) => ({
     x: p.x, y: p.y, kind: rng() < 0.5 ? 'shell' : 'star', rot: rng() * TAU,
   }));
@@ -82,6 +82,21 @@ export function createWorld(seed) {
     seed, rng, cx, cy, rx, ry,
     palms, rocks, bushes, flowers, tufts, shells,
     shelterSite, campfire, traps,
+    // kehidupan siang: burung terbang + kupu-kupu di sekitar bunga
+    birds: Array.from({ length: 5 }, (_, i) => ({
+      x: cx - 500 + rng() * 1000, y: cy - 350 + rng() * 700,
+      phase: rng() * TAU, speed: 42 + rng() * 28, dir: rng() < 0.5 ? 1 : -1,
+      size: 0.8 + rng() * 0.5,
+    })),
+    butterflies: Array.from({ length: 7 }, (_, i) => {
+      const f = flowers[Math.floor(rng() * flowers.length)] || { x: cx, y: cy };
+      return {
+        hx: f.x, hy: f.y, x: f.x, y: f.y, phase: rng() * TAU,
+        hue: ['#ff9e5e', '#ffd23e', '#c77dff', '#ff7eb6'][Math.floor(rng() * 4)],
+      };
+    }),
+    // kilat saat hujan: flash (0..1) + timer + posisi x layar (0..1)
+    lightning: { flash: 0, timer: 4 + rng() * 4, x: 0.5 },
     onIsland, beachFactor,
     time: 0.06, // mulai pagi hari 1
     day: 1,
@@ -191,8 +206,10 @@ export function createWorld(seed) {
           rain.timer = 70 + Math.random() * 90;
         }
         // tetes hujan jadi partikel di sekitar kamera (posisi pemain)
+        // makin deras makin rapat: 3 + intensitas*5 tetes per frame
         if (player) {
-          for (let i = 0; i < 3; i += 1) {
+          const drops = Math.round(3 + rain.intensity * 5);
+          for (let i = 0; i < drops; i += 1) {
             this.spawnParticle({
               kind: 'rain', x: player.x + (Math.random() - 0.5) * 900, y: player.y - 380 + Math.random() * 60,
               vx: -30, vy: 520 + Math.random() * 120, life: 0.9, maxLife: 0.9, size: 9 + Math.random() * 7,
@@ -246,6 +263,29 @@ export function createWorld(seed) {
       for (let i = this.footprints.length - 1; i >= 0; i -= 1) {
         this.footprints[i].life -= dt * 0.12;
         if (this.footprints[i].life <= 0) this.footprints.splice(i, 1);
+      }
+      // kilat: saat hujan, timer habis -> flash + posisi acak, lalu mereda pelan
+      const L = this.lightning;
+      if (this.rain.active) {
+        L.timer -= dt;
+        if (L.timer <= 0) {
+          L.flash = 1;
+          L.x = 0.15 + Math.random() * 0.7;
+          L.timer = 4 + Math.random() * 6;
+        }
+      }
+      if (L.flash > 0) L.flash = Math.max(0, L.flash - dt * 0.35);
+      // burung terbang melintasi pulau, kupu-kupu berputar di sekitar bunga
+      for (const b of this.birds) {
+        b.x += b.dir * b.speed * dt;
+        b.y += Math.sin(this.time * 40 + b.phase) * 12 * dt;
+        if (b.x < this.cx - this.rx) { b.x = this.cx - this.rx; b.dir = 1; }
+        if (b.x > this.cx + this.rx) { b.x = this.cx + this.rx; b.dir = -1; }
+      }
+      for (const bf of this.butterflies) {
+        const t = this.time * 60 + bf.phase;
+        bf.x = bf.hx + Math.sin(t * 0.9) * 46 + Math.sin(t * 2.3) * 10;
+        bf.y = bf.hy + Math.cos(t * 1.1) * 26 + Math.sin(t * 1.7) * 8;
       }
       // goyangan resource mereda
       for (const list of [this.palms, this.rocks, this.bushes]) {

@@ -126,7 +126,7 @@ export function drawWorld(ctx, world, cam, time) {
   // garis pantai berombak: busa putih mengikuti gelombang
   ctx.strokeStyle = 'rgba(255,255,255,0.55)';
   ctx.lineWidth = 5;
-  for (let k = 0; k < 2; k += 1) {
+  for (let k = 0; k < 3; k += 1) {
     ctx.beginPath();
     for (let a = 0; a <= TAU + 0.1; a += 0.08) {
       const wob = Math.sin(a * 5 + world.wavePhase * 1.6 + k * 2) * 7;
@@ -136,6 +136,14 @@ export function drawWorld(ctx, world, cam, time) {
     }
     ctx.closePath();
     ctx.stroke();
+  }
+  // bercak busa di sepanjang garis pantai
+  for (let a = 0; a < TAU; a += 0.22) {
+    const wob = Math.sin(a * 5 + world.wavePhase * 1.6) * 7;
+    const px = world.cx + Math.cos(a) * (world.rx + wob);
+    const py = world.cy + Math.sin(a) * (world.ry + wob);
+    ctx.fillStyle = 'rgba(255,255,255,0.32)';
+    ctx.beginPath(); ctx.ellipse(px, py, 9 + Math.sin(a * 3) * 4, 4, a, 0, TAU); ctx.fill();
   }
   // cincin riak dari world
   for (const r of world.ripples) {
@@ -169,6 +177,20 @@ export function drawWorld(ctx, world, cam, time) {
   ctx.fill();
   ellipse(ctx, world.cx + 300, world.cy - 320, 200, 90);
   ctx.fill();
+  // petak pasir ekstra di rumput
+  ctx.fillStyle = '#e8cd92';
+  ellipse(ctx, world.cx + 620, world.cy + 320, 170, 80);
+  ctx.fill();
+  ellipse(ctx, world.cx - 640, world.cy - 300, 150, 70);
+  ctx.fill();
+  // jalan tanah dari shelter ke pantai selatan
+  ctx.fillStyle = '#d9b47c';
+  for (let i = 0; i < 8; i += 1) {
+    const t = i / 7;
+    const px = world.cx + 40 - t * 60 + Math.sin(t * 5) * 14;
+    const py = world.cy - 10 + t * 420;
+    ctx.beginPath(); ctx.ellipse(px, py, 26 - t * 6, 14, 0.2, 0, TAU); ctx.fill();
+  }
 
   // kerang & bintang laut di pantai
   for (const s of world.shells) {
@@ -227,7 +249,7 @@ function drawPalm(ctx, p, time) {
   const sway = Math.sin(time * 0.9 + p.swayPhase) * 4;
   ctx.save();
   ctx.translate(p.x, p.y);
-  shadow(ctx, 0, 6, 26, 8, 0.25);
+  shadow(ctx, 0, 6, 26, 8, 0.33);
   // batang melengkung
   ctx.strokeStyle = PALETTE.trunk;
   ctx.lineWidth = 9;
@@ -246,10 +268,14 @@ function drawPalm(ctx, p, time) {
   }
   const topX = p.lean * 46 + sway * 0.4 + shake;
   const topY = -78;
-  // kelapa
+  // kelapa: 3 butir besar, jelas berbuah
   ctx.fillStyle = '#7a4a21';
-  ctx.beginPath(); ctx.arc(topX - 6, topY + 4, 5, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.arc(topX + 5, topY + 6, 5, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(topX - 7, topY + 5, 6, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(topX + 6, topY + 7, 6, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(topX, topY + 11, 5.5, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath(); ctx.arc(topX - 9, topY + 3, 1.8, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(topX + 4, topY + 5, 1.8, 0, TAU); ctx.fill();
   // pelepah: 6 daun melengkung
   for (let i = 0; i < 6; i += 1) {
     const a = (i / 6) * TAU + 0.4 + Math.sin(time * 0.9 + p.swayPhase) * 0.05;
@@ -279,7 +305,7 @@ function drawRock(ctx, r, time) {
   ctx.translate(r.x, r.y);
   const shake = r.shake * Math.sin(time * 28) * 2;
   ctx.translate(shake, 0);
-  shadow(ctx, 0, 8, r.size * 0.8, r.size * 0.3, 0.28);
+  shadow(ctx, 0, 8, r.size * 0.8, r.size * 0.3, 0.33);
   ctx.fillStyle = PALETTE.rockDark;
   ctx.beginPath();
   ctx.moveTo(-r.size * 0.8, 8);
@@ -315,7 +341,7 @@ function drawBush(ctx, b, time) {
   ctx.translate(b.x, b.y);
   const shake = b.shake * Math.sin(time * 26) * 2;
   ctx.translate(shake, 0);
-  shadow(ctx, 0, 6, 30, 9, 0.25);
+  shadow(ctx, 0, 6, 30, 9, 0.31);
   ctx.fillStyle = PALETTE.leafDark;
   ctx.beginPath(); ctx.arc(-14, -8, 16, 0, TAU); ctx.fill();
   ctx.beginPath(); ctx.arc(12, -6, 15, 0, TAU); ctx.fill();
@@ -339,7 +365,7 @@ function drawShelter(ctx, site, time) {
   const { x, y, stage } = site;
   ctx.save();
   ctx.translate(x, y);
-  shadow(ctx, 0, 10, 62, 14, 0.28);
+  shadow(ctx, 0, 10, 62, 14, 0.33);
   if (stage === 0) {
     // tiang penanda + tali + papan "SHELTER"
     ctx.strokeStyle = '#8a5a33';
@@ -402,7 +428,7 @@ function drawCampfire(ctx, fire, time, rainActive) {
   const { x, y } = fire;
   ctx.save();
   ctx.translate(x, y);
-  shadow(ctx, 0, 8, 34, 9, 0.3);
+  shadow(ctx, 0, 8, 34, 9, 0.34);
   // lingkaran batu
   ctx.fillStyle = PALETTE.rockDark;
   for (let i = 0; i < 7; i += 1) {
@@ -467,19 +493,25 @@ function drawCampfire(ctx, fire, time, rainActive) {
 function drawTrap(ctx, trap) {
   ctx.save();
   ctx.translate(trap.x, trap.y);
-  shadow(ctx, 0, 4, 22, 7, 0.25);
+  shadow(ctx, 0, 5, 30, 9, 0.28);
   ctx.strokeStyle = '#8a5a33';
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.ellipse(0, 0, 22, 10, 0, 0, TAU); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(22, 0); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(0, 10); ctx.stroke();
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.ellipse(0, 0, 30, 14, 0, 0, TAU); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-30, 0); ctx.lineTo(30, 0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(0, 14); ctx.stroke();
+  // patok kayu di sisi + umpan kuning besar
+  ctx.fillStyle = '#6e4525';
+  ctx.fillRect(-34, -9, 4, 18);
+  ctx.fillRect(30, -9, 4, 18);
   if (trap.caught) {
     ctx.fillStyle = '#e2455a';
     ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('TERTANGKAP!', 0, -18);
+    ctx.fillText('TERTANGKAP!', 0, -22);
   } else if (trap.armed) {
     ctx.fillStyle = '#ffd23e';
-    ctx.beginPath(); ctx.arc(0, 0, 3, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, 5, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.beginPath(); ctx.arc(-1.5, -1.5, 1.6, 0, TAU); ctx.fill();
   }
   ctx.restore();
 }
@@ -523,10 +555,47 @@ function drawParticles(ctx, particles) {
       ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, TAU); ctx.fill();
       ctx.globalAlpha = 1;
     } else if (p.kind === 'rain') {
-      ctx.strokeStyle = 'rgba(190,220,255,0.5)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 3, p.y + p.size); ctx.stroke();
+      ctx.strokeStyle = 'rgba(190,220,255,0.7)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 4, p.y + p.size * 1.4); ctx.stroke();
     }
+  }
+}
+
+// --- Burung terbang & kupu-kupu (siang saja) ---
+function drawBirds(ctx, world, time) {
+  if (world.isNight() || world.rain.active) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(30,30,50,0.85)';
+  ctx.lineWidth = 3.5;
+  ctx.lineCap = 'round';
+  for (const b of world.birds) {
+    const flap = Math.sin(time * 10 + b.phase) * 8;
+    const s = b.size;
+    ctx.beginPath();
+    ctx.moveTo(b.x - 17 * s, b.y - flap);
+    ctx.quadraticCurveTo(b.x - 7 * s, b.y + 3, b.x, b.y);
+    ctx.quadraticCurveTo(b.x + 7 * s, b.y + 3, b.x + 17 * s, b.y - flap);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawButterflies(ctx, world, time) {
+  if (world.isNight() || world.rain.active) return;
+  for (const bf of world.butterflies) {
+    const flap = Math.abs(Math.sin(time * 16 + bf.phase));
+    ctx.save();
+    ctx.translate(bf.x, bf.y);
+    ctx.fillStyle = bf.hue;
+    ctx.beginPath(); ctx.ellipse(-4.5, 0, 6, 8 * flap + 2, -0.4, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(4.5, 0, 6, 8 * flap + 2, 0.4, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(-4.5, -1, 1.6, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(4.5, -1, 1.6, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#3a2a18';
+    ctx.fillRect(-1, -4, 2, 8);
+    ctx.restore();
   }
 }
 
@@ -537,8 +606,9 @@ function drawPlayer(ctx, player, time) {
   const swingA = player.swing > 0 ? Math.sin(player.swing * Math.PI) * -1.1 : 0;
   ctx.save();
   ctx.translate(player.x, player.y - bob);
+  ctx.scale(1.35, 1.35);
   if (player.hurtFlash > 0 && Math.floor(time * 14) % 2 === 0) ctx.globalAlpha = 0.45;
-  shadow(ctx, 0, 12 + bob, 18, 6, 0.28);
+  shadow(ctx, 0, 12 + bob, 18, 6, 0.3);
   const f = player.facing;
 
   // kaki (celana pendek + kaki telanjang, animasi jalan)
@@ -549,9 +619,23 @@ function drawPlayer(ctx, player, time) {
   // celana pendek
   ctx.fillStyle = '#3e6fb0';
   roundRect(ctx, -10, -6, 20, 10, 3); ctx.fill();
+  // ransel kulit di punggung
+  ctx.fillStyle = '#7a4a21';
+  roundRect(ctx, -17, -27, 9, 19, 3); ctx.fill();
+  ctx.fillStyle = '#a8763e';
+  roundRect(ctx, -17, -27, 9, 6, 3); ctx.fill();
+  ctx.fillStyle = '#ffd23e';
+  ctx.fillRect(-15, -14, 5, 3);
   // badan: kemeja hawaii oranye + kancing
   ctx.fillStyle = '#ff8c42';
   roundRect(ctx, -11, -26, 22, 22, 6); ctx.fill();
+  // kerah putih + sabuk kulit
+  ctx.fillStyle = '#fff3d6';
+  ctx.beginPath(); ctx.moveTo(-6, -26); ctx.lineTo(0, -20); ctx.lineTo(6, -26); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#5a3d24';
+  ctx.fillRect(-11, -8, 22, 3);
+  ctx.fillStyle = '#ffd23e';
+  ctx.fillRect(-2, -8, 4, 3);
   ctx.fillStyle = '#fff3d6';
   ctx.beginPath(); ctx.arc(-4, -18, 1.8, 0, TAU); ctx.fill();
   ctx.beginPath(); ctx.arc(4, -12, 1.8, 0, TAU); ctx.fill();
@@ -839,9 +923,12 @@ export function drawHUD(ctx, state) {
 
   // menu bangun (tahan TAB / tekan B): daftar crafting
   if (showBuildMenu) {
+    const shelterLine = world.shelterSite.stage >= world.shelterSite.maxStage
+      ? '2 — Shelter lengkap ✓'
+      : `2 — Shelter tahap ${world.shelterSite.stage + 1}/3 (kayu/batu)`;
     const items = [
       '1 — Makan buah (+26 lapar)',
-      `2 — Shelter tahap ${world.shelterSite.stage + 1}/3 (kayu/batu)`,
+      shelterLine,
       '3 — Api unggun / tambah kayu (E dekat api)',
       '4 — Tombak (3 kayu + 2 batu)',
       '5 — Perangkap (4 kayu)',
@@ -1025,11 +1112,36 @@ export function drawGame(ctx, state, time) {
   // partikel dunia
   drawParticles(ctx, world.particles);
 
+  // burung & kupu-kupu di atas dunia
+  drawBirds(ctx, world, time);
+  drawButterflies(ctx, world, time);
+
   // hujan: garis di ruang dunia (dekat pemain)
   ctx.restore();
 
   // overlay malam + cahaya
   drawNightOverlay(ctx, world, cam, player);
+
+  // kilat saat hujan: kilau layar + garis zigzag dari langit
+  if (world.lightning && world.lightning.flash > 0.03) {
+    const f = world.lightning.flash;
+    ctx.fillStyle = `rgba(220,230,255,${f * 0.16})`;
+    ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+    const bx = world.lightning.x * VIEW.width;
+    ctx.strokeStyle = `rgba(255,255,240,${f * 0.95})`;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    let lx = bx;
+    let ly = 0;
+    ctx.moveTo(lx, ly);
+    for (let i = 0; i < 6; i += 1) {
+      lx += (Math.random() - 0.5) * 60;
+      ly += 34;
+      ctx.lineTo(lx, ly);
+    }
+    ctx.stroke();
+  }
 
   if (screen === SCREEN_PLAY) {
     drawHUD(ctx, state);
