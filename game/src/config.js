@@ -45,6 +45,9 @@ export const WOLF = {
   attackCooldown: 1.1,
   biteDamage: 12,
   hp: 3,
+  // ALPHA: serigala bos v4 — lebih besar, lebih gelap, bermata merah, ber-nameplate
+  alphaHp: 6,
+  alphaScale: 1.35,
   speedDay: 95,
   speedNight: 165,
   fearFireRadius: 170, // serigala tidak mau masuk radius api menyala

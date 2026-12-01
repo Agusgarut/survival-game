@@ -119,6 +119,7 @@ export function createWorld(seed) {
     onIsland, beachFactor,
     time: 0.06, // mulai pagi hari 1
     day: 1,
+    freezeTime: false, // true = jam dibekukan (shot staging — applyShot)
     rain: { active: false, intensity: 0, timer: 90 + rng() * 60, duration: 0 },
     particles: [],
     footprints: [],
@@ -205,8 +206,12 @@ export function createWorld(seed) {
 
     // --- Update dunia tiap frame ---
     update(dt, player, center) {
-      this.time += dt / DAY.lengthSeconds;
-      if (this.time >= 1) { this.time -= 1; this.day += 1; }
+      // freezeTime: shot staging (applyShot) membekukan jam supaya screenshot
+      // deterministik — senja tidak "jatuh" ke malam selama capture.
+      if (!this.freezeTime) {
+        this.time += dt / DAY.lengthSeconds;
+        if (this.time >= 1) { this.time -= 1; this.day += 1; }
+      }
       this.wavePhase += dt;
 
       // hujan: datang sesekali, lebih sering malam

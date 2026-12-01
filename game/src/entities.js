@@ -28,9 +28,14 @@ export function createPlayer(x, y) {
 }
 
 export function createWolf(x, y, hp) {
+  const h = hp || WOLF.hp;
   return {
     x, y, vx: 0, vy: 0,
-    hp: hp || WOLF.hp,
+    hp: h,
+    maxHp: h, // bar HP digambar dari hp/maxHp — selalu konsisten walau hp awal beda
+    alpha: false, // serigala bos: lebih besar, lebih gelap, bermata merah
+    showHp: false, // true = bar HP selalu terlihat (staging screenshot v4)
+    blocked: false, // true = tampak tertahan pagar (staging screenshot v4)
     state: 'stalk', // stalk | approach | attack | flee | trapped | dead
     stateTimer: 1 + Math.random() * 2,
     facing: -1,
@@ -42,6 +47,14 @@ export function createWolf(x, y, hp) {
     hold: false, // staging screenshot: true = diam di tempat
     targetX: x, targetY: y,
   };
+}
+
+// Serigala ALPHA v4: HP 6, selalu tampil dengan nameplate + bar HP.
+export function createAlphaWolf(x, y) {
+  const w = createWolf(x, y, WOLF.alphaHp);
+  w.alpha = true;
+  w.showHp = true;
+  return w;
 }
 
 // --- AI serigala: kebaca dari geraknya ---

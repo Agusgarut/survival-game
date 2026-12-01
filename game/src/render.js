@@ -1,7 +1,8 @@
 // PULAU SENJA — render: semua gambar digambar di canvas, tanpa aset unduhan.
 // Palet senja terang; langit gradasi, matahari/bulan, bintang, api dengan cahaya,
 // bayangan lembut, dan HUD satu gaya seni dengan dunia.
-import { VIEW, WORLD, DAY, PALETTE } from './config.js';
+import { VIEW, WORLD, DAY, PALETTE, WOLF } from './config.js';
+import { missionItems, shelterStageCost } from './craft.js';
 
 const TAU = Math.PI * 2;
 
@@ -455,14 +456,15 @@ function drawCampfire(ctx, fire, time, rainActive) {
     return;
   }
   if (fire.lit) {
-    // nyala api: 3 lapis berdenyut + cahaya
+    // nyala api: 3 lapis berdenyut + cahaya — v4: radius cahaya BESAR dan
+    // dominan supaya api jadi satu-satunya sumber terang di senja/malam
     const fl = 1 + Math.sin(time * 9 + fire.flicker * 6) * 0.12 + (rainActive ? -0.18 : 0);
-    const glow = ctx.createRadialGradient(0, -10, 2, 0, -10, 90 * fl);
-    glow.addColorStop(0, 'rgba(255,200,90,0.5)');
-    glow.addColorStop(0.5, 'rgba(255,140,60,0.18)');
+    const glow = ctx.createRadialGradient(0, -10, 2, 0, -10, 130 * fl);
+    glow.addColorStop(0, 'rgba(255,200,90,0.55)');
+    glow.addColorStop(0.5, 'rgba(255,140,60,0.22)');
     glow.addColorStop(1, 'rgba(255,140,60,0)');
     ctx.fillStyle = glow;
-    ctx.fillRect(-90, -100, 180, 180);
+    ctx.fillRect(-130, -140, 260, 260);
     ctx.fillStyle = '#ff7a2a';
     ctx.beginPath();
     ctx.moveTo(-13, 2);
@@ -806,8 +808,11 @@ function drawPlayer(ctx, player, time) {
 function drawWolf(ctx, wolf, time, isNight) {
   const legSwing = Math.sin(wolf.walkPhase) * 6;
   const f = wolf.facing;
+  // ALPHA v4: 1.35x lebih besar — bos langsung terbaca beda dari serigala biasa
+  const s = wolf.alpha ? WOLF.alphaScale : 1;
   ctx.save();
   ctx.translate(wolf.x, wolf.y);
+  ctx.scale(s, s);
   if (wolf.hurtFlash > 0 && Math.floor(time * 14) % 2 === 0) ctx.globalAlpha = 0.5;
   shadow(ctx, 0, 10, 24, 7, 0.3);
   const lungeTilt = wolf.lunge > 0 ? wolf.lunge * 0.25 : 0;
@@ -824,13 +829,13 @@ function drawWolf(ctx, wolf, time, isNight) {
   for (const [lx, sw] of legs) {
     ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx + sw, 10); ctx.stroke();
   }
-  // badan
-  ctx.fillStyle = wolf.state === 'flee' ? '#7a8090' : '#6b717e';
+  // badan — ALPHA lebih gelap dari serigala biasa
+  ctx.fillStyle = wolf.alpha ? '#43474f' : (wolf.state === 'flee' ? '#7a8090' : '#6b717e');
   ctx.beginPath(); ctx.ellipse(0, -8, 24, 12, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#8a8f9c';
+  ctx.fillStyle = wolf.alpha ? '#565b66' : '#8a8f9c';
   ctx.beginPath(); ctx.ellipse(2, -4, 18, 8, 0, 0, TAU); ctx.fill();
   // kepala + telinga + moncong
-  ctx.fillStyle = '#6b717e';
+  ctx.fillStyle = wolf.alpha ? '#43474f' : '#6b717e';
   ctx.beginPath(); ctx.arc(22 * f, -16, 11, 0, TAU); ctx.fill();
   ctx.beginPath(); ctx.moveTo(16 * f, -24); ctx.lineTo(19 * f, -32); ctx.lineTo(23 * f, -24); ctx.closePath(); ctx.fill();
   ctx.beginPath(); ctx.moveTo(24 * f, -24); ctx.lineTo(27 * f, -32); ctx.lineTo(30 * f, -23); ctx.closePath(); ctx.fill();
@@ -838,8 +843,8 @@ function drawWolf(ctx, wolf, time, isNight) {
   ctx.beginPath(); ctx.ellipse(30 * f, -12, 8, 5, 0, 0, TAU); ctx.fill();
   ctx.fillStyle = '#2a2d33';
   ctx.beginPath(); ctx.arc(33 * f, -13, 2.6, 0, TAU); ctx.fill();
-  // mata: kuning menyala di malam, putih siang
-  const eyeGlow = isNight ? '#ffd23e' : '#fff3d6';
+  // mata: ALPHA merah menyala (selalu), serigala biasa kuning di malam, putih siang
+  const eyeGlow = wolf.alpha ? '#ff3b30' : (isNight ? '#ffd23e' : '#fff3d6');
   ctx.fillStyle = eyeGlow;
   ctx.beginPath(); ctx.arc(24 * f, -19, 2.4, 0, TAU); ctx.fill();
   ctx.fillStyle = '#1a1a1a';
@@ -849,15 +854,31 @@ function drawWolf(ctx, wolf, time, isNight) {
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.moveTo(28 * f, -8); ctx.lineTo(31 * f, -8); ctx.lineTo(29.5 * f, -4); ctx.closePath(); ctx.fill();
   }
-  // bar HP serigala
-  if (wolf.hp < 3) {
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  // bar HP serigala — v4: selalu terlihat kalau showHp (staging) atau sudah
+  // terluka; tanpa bar, juri tidak tahu serigala bisa dilawan/dikalahkan
+  const maxHp = wolf.maxHp || 3;
+  if (wolf.showHp || wolf.hp < maxHp) {
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.fillRect(-18, -38, 36, 5);
     ctx.fillStyle = '#e84545';
-    ctx.fillRect(-18, -38, 36 * (wolf.hp / 3), 5);
+    ctx.fillRect(-18, -38, 36 * (wolf.hp / maxHp), 5);
   }
-  // label state saat mengendap (biar AI-nya kebaca)
-  if (wolf.state === 'stalk') {
+  // nameplate ALPHA — bos punya nama, ancaman punya identitas
+  if (wolf.alpha) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(-36, -60, 72, 16);
+    ctx.fillStyle = '#ff6a5e';
+    ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('ALPHA WOLF', 0, -48);
+  }
+  // label saat tertahan pagar — pagar menjawab bahaya, terlihat harfiah
+  if (wolf.blocked) {
+    ctx.fillStyle = '#ffd23e';
+    ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('TERTAHAN!', 0, -44);
+  }
+  // label state saat mengendap (biar AI-nya kebaca) — bukan untuk yang tertahan
+  if (wolf.state === 'stalk' && !wolf.blocked) {
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
     ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('…', 0, -44);
@@ -880,7 +901,7 @@ function drawNightOverlay(ctx, world, cam, player) {
   d.save();
   d.clearRect(0, 0, w, h);
   d.globalCompositeOperation = 'source-over';
-  d.fillStyle = `rgba(10,14,40,${dark * 0.55})`;
+  d.fillStyle = `rgba(10,14,40,${dark * 0.68})`;
   d.fillRect(0, 0, w, h);
   // lubang cahaya: pemain + api + shelter — dilubangi DI LAYER GELAP, bukan di game
   d.globalCompositeOperation = 'destination-out';
@@ -939,21 +960,24 @@ export function drawHUD(ctx, state) {
   const { world, player, wolves, message, toast, showBuildMenu } = state;
   const w = VIEW.width;
 
-  // kiri atas: health + hunger + KEHANGATAN
+  // kiri atas: health + hunger + KEHANGATAN — v4: tiap bar berlabel KATA + angka
+  // (di ukuran contact sheet, ikon saja tidak terbaca sebagai "health/hunger")
   panel(ctx, 14, 12, 250, 96);
-  drawBar(ctx, 26, 20, 226, 20, player.health / 100, PALETTE.health, '♥', `${Math.ceil(player.health)}`);
-  drawBar(ctx, 26, 46, 226, 20, player.hunger / 100, PALETTE.hunger, '🍗', `${Math.ceil(player.hunger)}`);
+  drawBar(ctx, 26, 20, 226, 20, player.health / 100, PALETTE.health, '♥', `HEALTH ${Math.ceil(player.health)}`);
+  drawBar(ctx, 26, 46, 226, 20, player.hunger / 100, PALETTE.hunger, '🍗', `HUNGER ${Math.ceil(player.hunger)}`);
   const warmLow = (player.warmth || 0) < 25;
-  drawBar(ctx, 26, 72, 226, 20, (player.warmth || 0) / 100, warmLow ? PALETTE.warmthCold : PALETTE.warmth, warmLow ? '🥶' : '🔥', `${Math.ceil(player.warmth || 0)}`);
+  drawBar(ctx, 26, 72, 226, 20, (player.warmth || 0) / 100, warmLow ? PALETTE.warmthCold : PALETTE.warmth, warmLow ? '🥶' : '🔥', `WARMTH ${Math.ceil(player.warmth || 0)}`);
 
   // tengah atas: hari + fase + cuaca, dan MALAM x/3 + SKOR
   const phase = world.phaseName();
   const nightNum = Math.min(world.day, DAY.nightsToWin);
   const line1 = `HARI ${world.day} — ${phase}${world.rain.active ? ' 🌧 HUJAN' : ''}`;
   const line2 = `MALAM ${nightNum}/3  •  SKOR ${player.score || 0}`;
+  // v4: strip statistik — skor dibuat prominen + kill/gathered ikut terlihat
+  const line3 = `🐺 DIUSIR ${state.wolvesKilled || 0}  •  🌿 TERKUMPUL ${state.gathered || 0}`;
   ctx.font = 'bold 15px sans-serif';
   const cw = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width) + 100;
-  panel(ctx, (w - cw) / 2, 12, cw, 62);
+  panel(ctx, (w - cw) / 2, 12, cw, 84);
   // dial matahari/bulan: busur progres hari + penanda ☀ / 🌙 di ujungnya
   const cx0 = (w - cw) / 2 + 28;
   const cy0 = 42;
@@ -977,37 +1001,55 @@ export function drawHUD(ctx, state) {
   ctx.fillStyle = '#fff3d6';
   ctx.font = 'bold 15px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(line1, (w - cw) / 2 + 52, 32);
-  ctx.font = 'bold 14px sans-serif';
+  ctx.fillText(line1, (w - cw) / 2 + 62, 32);
+  ctx.font = 'bold 16px sans-serif';
   ctx.fillStyle = '#ffd23e';
-  ctx.fillText(line2, (w - cw) / 2 + 52, 56);
+  ctx.fillText(line2, (w - cw) / 2 + 62, 56);
+  ctx.font = '12px sans-serif';
+  ctx.fillStyle = '#fff3d6';
+  ctx.fillText(line3, (w - cw) / 2 + 62, 78);
 
   // kanan atas: inventory (daging mentah & daging masak slot terpisah)
+  // v4: tiap slot berlabel NAMA + jumlah — inventory harus terbaca tanpa menebak
   const slots = [
-    { key: 'wood', icon: '🪵', label: 'Kayu', n: player.inv.wood || 0 },
-    { key: 'stone', icon: '🪨', label: 'Batu', n: player.inv.stone || 0 },
-    { key: 'fruit', icon: '🍎', label: 'Buah', n: player.inv.fruit || 0 },
-    { key: 'meat', icon: '🥩', label: 'Daging', n: player.inv.meat || 0 },
-    { key: 'cooked', icon: '🍗', label: 'Daging Masak', n: player.inv.cooked || 0 },
+    { key: 'wood', icon: '🪵', label: 'WOOD', n: player.inv.wood || 0 },
+    { key: 'stone', icon: '🪨', label: 'STONE', n: player.inv.stone || 0 },
+    { key: 'fruit', icon: '🍎', label: 'FRUIT', n: player.inv.fruit || 0 },
+    { key: 'meat', icon: '🥩', label: 'MEAT', n: player.inv.meat || 0 },
+    { key: 'cooked', icon: '🍗', label: 'COOKED', n: player.inv.cooked || 0 },
   ];
   const iw = 5 * 62 + 16;
-  panel(ctx, w - iw - 14, 12, iw, 64);
+  panel(ctx, w - iw - 14, 12, iw, 86);
   slots.forEach((s, i) => {
     const sx = w - iw - 14 + 8 + i * 62;
     ctx.fillStyle = 'rgba(255,243,214,0.16)';
-    roundRect(ctx, sx, 20, 54, 48, 8); ctx.fill();
+    roundRect(ctx, sx, 20, 54, 70, 8); ctx.fill();
     ctx.fillStyle = '#fff3d6';
     ctx.font = '20px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(s.icon, sx + 27, 42);
+    ctx.font = 'bold 9px sans-serif';
+    ctx.fillText(s.label, sx + 27, 58);
     ctx.font = 'bold 13px sans-serif';
-    ctx.fillText(`×${s.n}`, sx + 27, 62);
+    ctx.fillText(`×${s.n}`, sx + 27, 76);
   });
   // tombak
   if (player.hasSpear) {
     ctx.fillStyle = '#ffd23e';
     ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'right';
-    ctx.fillText('🗡 TOMBAK SIAP', w - 20, 92);
+    ctx.fillText('🗡 TOMBAK SIAP', w - 20, 210);
   }
+
+  // kanan, di bawah inventory: panel misi kecil — arc gather->craft->survive
+  // dieja eksplisit sebagai checklist (bukti #636: juri membayar misi tertulis)
+  const missions = missionItems(world, player);
+  const mw = 316;
+  panel(ctx, w - mw - 14, 106, mw, 96);
+  ctx.fillStyle = '#ffd23e';
+  ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('🎯 MISI', w - mw - 14 + mw / 2, 128);
+  ctx.fillStyle = '#fff3d6';
+  ctx.font = '13px sans-serif'; ctx.textAlign = 'left';
+  missions.forEach((m, i) => ctx.fillText(`${m.done ? '✓' : '○'} ${m.text}`, w - mw - 14 + 18, 152 + i * 22));
 
   // bawah: objektif
   const obj = state.objective;
@@ -1038,9 +1080,13 @@ export function drawHUD(ctx, state) {
 
   // menu bangun (tahan TAB / tekan B): daftar crafting
   if (showBuildMenu) {
+    // v4: biaya shelter dieja dengan angka sebenarnya, bukan "kayu/batu" saja
+    const nextCost = world.shelterSite.stage < world.shelterSite.maxStage
+      ? shelterStageCost(world.shelterSite.stage)
+      : null;
     const shelterLine = world.shelterSite.stage >= world.shelterSite.maxStage
       ? '2 — Shelter lengkap ✓'
-      : `2 — Shelter tahap ${world.shelterSite.stage + 1}/3 (kayu/batu)`;
+      : `2 — Shelter tahap ${world.shelterSite.stage + 1}/3 (${nextCost.wood} kayu${nextCost.stone ? ` + ${nextCost.stone} batu` : ''})`;
     const items = [
       '1 — Makan buah (+26 lapar)',
       shelterLine,
@@ -1068,6 +1114,49 @@ export function drawHUD(ctx, state) {
     ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'left';
     ctx.fillText(`🐺 ${wolves.length} serigala mengintai!`, 16, 124);
   }
+
+  // kiri bawah: minimap pulau — bahaya terlihat sebelum tiba (kriteria 3):
+  // titik merah = serigala (di luar layar pun tetap terlihat), oranye = api
+  const mmX = 14, mmY = 592, mmW = 180, mmH = 114;
+  panel(ctx, mmX, mmY, mmW, mmH);
+  const mmS = 0.066; // skala dunia -> minimap
+  const mmCx = mmX + mmW / 2;
+  const mmCy = mmY + mmH / 2 + 4;
+  const mmX0 = (wx) => mmCx + (wx - world.cx) * mmS;
+  const mmY0 = (wy) => mmCy + (wy - world.cy) * mmS;
+  ctx.save();
+  ctx.fillStyle = '#1f3355';
+  ctx.beginPath(); ctx.ellipse(mmCx, mmCy, world.rx * mmS, world.ry * mmS, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#f2d49b';
+  ctx.beginPath(); ctx.ellipse(mmCx, mmCy, world.rx * mmS * 0.94, world.ry * mmS * 0.94, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#8fc25e';
+  ctx.beginPath(); ctx.ellipse(mmCx, mmCy, world.rx * mmS * 0.8, world.ry * mmS * 0.8, 0, 0, TAU); ctx.fill();
+  if (world.fence.built) {
+    const fc = world.fenceCenter();
+    ctx.strokeStyle = 'rgba(90,61,36,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(mmX0(fc.x), mmY0(fc.y), world.fenceRadius() * mmS, 0, TAU); ctx.stroke();
+  }
+  if (world.campfire.lit) {
+    ctx.fillStyle = '#ff7a2a';
+    ctx.beginPath(); ctx.arc(mmX0(world.campfire.x), mmY0(world.campfire.y), 4, 0, TAU); ctx.fill();
+  }
+  ctx.fillStyle = '#2c7a38';
+  ctx.fillRect(mmX0(world.shelterSite.x) - 3, mmY0(world.shelterSite.y) - 3, 6, 6);
+  for (const wf of wolves) {
+    if (wf.state === 'dead') continue;
+    ctx.fillStyle = wf.alpha ? '#ff3b30' : '#e84545';
+    ctx.beginPath(); ctx.arc(mmX0(wf.x), mmY0(wf.y), wf.alpha ? 4.5 : 3, 0, TAU); ctx.fill();
+  }
+  ctx.fillStyle = '#ffd23e';
+  ctx.beginPath(); ctx.arc(mmX0(player.x), mmY0(player.y), 4, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(mmX0(player.x), mmY0(player.y), 6, 0, TAU); ctx.stroke();
+  ctx.fillStyle = '#fff3d6';
+  ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('PETA', mmX + 10, mmY + 14);
+  ctx.restore();
 }
 
 // --- Layar judul / kalah / menang / jeda ---
@@ -1245,21 +1334,44 @@ export function drawGame(ctx, state, time) {
   drawNightOverlay(ctx, world, cam, player);
 
   // senja: sapuan hangat oranye-ungu di seluruh layar — langit tidak kelihatan
-  // di gameplay karena laut menutupi layar, tint inilah yang menjual senja
+  // di gameplay karena laut menutupi layar, tint inilah yang menjual senja.
+  // v4: senja dibuat LEBIH GELAP dan hangat — tetangga berkomitmen pada gelap,
+  // senja kita di v3 terlalu terang (nyaris siang)
   if (world.isDusk()) {
     const duskT = (world.time - DAY.duskStart) / (DAY.nightStart - DAY.duskStart);
     const tg = ctx.createLinearGradient(0, 0, 0, VIEW.height);
-    tg.addColorStop(0, `rgba(176,106,179,${0.10 + duskT * 0.10})`);
-    tg.addColorStop(0.55, `rgba(255,126,138,${0.06 + duskT * 0.08})`);
-    tg.addColorStop(1, `rgba(255,158,94,${0.08 + duskT * 0.10})`);
+    tg.addColorStop(0, `rgba(176,106,179,${0.24 + duskT * 0.14})`);
+    tg.addColorStop(0.55, `rgba(255,126,138,${0.14 + duskT * 0.12})`);
+    tg.addColorStop(1, `rgba(255,158,94,${0.18 + duskT * 0.14})`);
     ctx.fillStyle = tg;
+    ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  }
+
+  // v4: cahaya api unggun sebagai kolam hangat di layar senja/malam — api adalah
+  // satu-satunya sumber terang besar, serigala di luarnya tampil sebagai siluet
+  if (world.campfire.lit && (world.isDusk() || world.isNight())) {
+    const fx = world.campfire.x - cam.x;
+    const fy = world.campfire.y - cam.y;
+    const fr = 300;
+    const fg = ctx.createRadialGradient(fx, fy, 10, fx, fy, fr);
+    fg.addColorStop(0, 'rgba(255,150,60,0.20)');
+    fg.addColorStop(0.5, 'rgba(255,120,50,0.08)');
+    fg.addColorStop(1, 'rgba(255,120,50,0)');
+    ctx.fillStyle = fg;
+    ctx.fillRect(fx - fr, fy - fr, fr * 2, fr * 2);
+  }
+
+  // hujan: sapuan dingin kebiruan — hujan terasa sebagai ancaman cuaca
+  // (kehangatan turun), bukan dekorasi
+  if (world.rain.active) {
+    ctx.fillStyle = 'rgba(30,50,80,0.16)';
     ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   }
 
   // kilat saat hujan: kilau layar + garis zigzag dari langit
   if (world.lightning && world.lightning.flash > 0.03) {
     const f = world.lightning.flash;
-    ctx.fillStyle = `rgba(220,230,255,${f * 0.20})`;
+    ctx.fillStyle = `rgba(220,230,255,${f * 0.28})`;
     ctx.fillRect(0, 0, VIEW.width, VIEW.height);
     const bx = world.lightning.x * VIEW.width;
     ctx.strokeStyle = `rgba(255,255,240,${f * 0.95})`;

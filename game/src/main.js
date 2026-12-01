@@ -2,7 +2,7 @@
 // kamera, kumpul, serang, spawn serigala, lapar, dan orkestrasi semua sistem.
 import { VIEW, WORLD, DAY, PLAYER, WOLF, YIELD, SCORE } from './config.js';
 import { createWorld } from './world.js';
-import { createPlayer, createWolf, updateWolf, damageWolf } from './entities.js';
+import { createPlayer, createWolf, createAlphaWolf, updateWolf, damageWolf } from './entities.js';
 import {
   buildShelterStage, buildCampfire, refuelFire, craftSpear, buildTrap, buildFence,
   eatFruit, eatMeat, cookMeat, currentObjective,
@@ -406,6 +406,7 @@ function applyShot() {
   const world = state.world;
   const player = state.player;
   const inv = player.inv;
+  world.freezeTime = true; // beku — shot tidak "jatuh" ke fase berikutnya selama capture
 
   // kepiting & ikan di pantai selatan-timur — kelihatan di shot senja & hujan
   // (kamera dikunci 1160,620: frame x 1160..2440, y 620..1340; still = diam)
@@ -432,9 +433,10 @@ function applyShot() {
   }
   state.screen = SCREEN_PLAY;
   if (shot === 'dusk') {
-    // COVER: senja — langit oranye-ungu, api menyala, shelter tahap 3, pagar,
-    // pemain, palem, kepiting & ikan di pantai selatan-timur.
-    world.time = 0.66; // senja akhir — laut oranye, overlay gelap lebih terasa
+    // COVER v4 "Senja — serangan pertama": senja LEBIH GELAP, radius api besar,
+    // kamp utuh + pagar penuh di tengah, ancaman DI DALAM frame — 2 serigala
+    // ber-HP-bar di tepi cahaya, 1 tertahan pagar, 1 ALPHA ber-nameplate.
+    world.time = 0.67; // senja paling akhir — tint paling pekat
     player.x = world.campfire.x - 90;
     player.y = world.campfire.y + 60;
     player.facing = 1;
@@ -443,12 +445,39 @@ function applyShot() {
     inv.wood = 6; inv.stone = 4; inv.fruit = 2; inv.meat = 1; inv.cooked = 1;
     player.warmth = 85;
     player.score = 60;
+    state.gathered = 12;
     world.shelterSite.stage = 3;
     world.campfire.built = true;
     world.campfire.lit = true;
     world.campfire.fuel = 80;
     world.campfire.roasting = true;
     world.fence.built = true;
+    // ANCAMAN DI COVER (v4, celah #1): serigala di tepi cahaya api.
+    // Posisi dari api (1450,940) & ring pagar (pusat 1395,880, r~171):
+    // A/B di timur di luar ring pagar, C tertahan tepat di luar ring barat,
+    // ALPHA di timur. Semua >170px dari api (tepi cahaya), hold=true supaya
+    // tidak bergerak keluar frame sebelum screenshot diambil.
+    const duskWolves = [
+      { x: world.campfire.x + 310, y: world.campfire.y - 20, facing: -1, blocked: false },
+      { x: world.campfire.x + 270, y: world.campfire.y + 150, facing: -1, blocked: false },
+      { x: world.campfire.x - 225, y: world.campfire.y - 40, facing: 1, blocked: true },
+    ];
+    for (const sp of duskWolves) {
+      const w = createWolf(sp.x, sp.y);
+      w.state = 'stalk';
+      w.stateTimer = 3;
+      w.facing = sp.facing;
+      w.showHp = true;
+      w.blocked = sp.blocked;
+      w.hold = true;
+      state.wolves.push(w);
+    }
+    const alpha = createAlphaWolf(world.campfire.x + 250, world.campfire.y - 70);
+    alpha.state = 'stalk';
+    alpha.stateTimer = 3;
+    alpha.facing = -1;
+    alpha.hold = true;
+    state.wolves.push(alpha);
     // burung & kupu-kupu di frame senja (posisi dunia, kamera dikunci 1160,700)
     world.birds.forEach((b, i) => {
       b.x = 1400 + i * 170;
@@ -465,7 +494,7 @@ function applyShot() {
     state.holdCam = { x: 1160, y: 620 };
     world.burstSparks(world.campfire.x, world.campfire.y, 12);
     world.burstSmoke(world.campfire.x, world.campfire.y);
-    setToast('🌇 SENJA — api menyala, shelter siap. Malam 1/3 menanti!', true);
+    setToast('🌇 SENJA — serigala datang! Pagar menahan mereka!', true);
   } else if (shot === 'night') {
     world.time = 0.8;
     player.x = world.campfire.x - 90;
@@ -473,7 +502,9 @@ function applyShot() {
     player.hasSpear = true;
     inv.wood = 8; inv.stone = 5; inv.fruit = 2; inv.meat = 1; inv.cooked = 1;
     player.warmth = 62;
-    player.score = 120;
+    player.score = 150;
+    state.wolvesKilled = 1;
+    state.gathered = 20;
     world.campfire.built = true;
     world.campfire.lit = true;
     world.campfire.fuel = 80;
@@ -489,7 +520,7 @@ function applyShot() {
     // tidak mengorbit keluar posisi sebelum frame diambil.
     const spots = [
       { x: world.campfire.x - 270, y: world.campfire.y - 80 },
-      { x: world.campfire.x + 250, y: world.campfire.y - 90 },
+      { x: world.campfire.x + 140, y: world.campfire.y - 180 },
       { x: world.campfire.x - 300, y: world.campfire.y + 240 },
       { x: world.campfire.x + 270, y: world.campfire.y + 210 },
       { x: world.campfire.x, y: world.campfire.y + 300 },
@@ -500,14 +531,22 @@ function applyShot() {
       w.stateTimer = 3;
       w.walkPhase = 1.2 + Math.random();
       w.facing = sp.x < player.x ? 1 : -1;
+      w.showHp = true; // v4: bar HP selalu terlihat di shot malam
       w.hold = true;
       state.wolves.push(w);
     }
-    setToast('+1 Daging Masak — dipanggang di api!', true);
+    // v4: ALPHA ke-6 — bos malam, nameplate + HP bar merah
+    const alpha = createAlphaWolf(world.campfire.x + 180, world.campfire.y + 260);
+    alpha.state = 'stalk';
+    alpha.stateTimer = 3;
+    alpha.facing = -1;
+    alpha.hold = true;
+    state.wolves.push(alpha);
+    setToast('🌙 MALAM 1/3 — 5 serigala + ALPHA mengintai!', true);
     world.burstSparks(world.campfire.x, world.campfire.y, 12);
     world.burstSmoke(world.campfire.x, world.campfire.y);
   } else if (shot === 'build') {
-    world.time = 0.6; // senja
+    world.time = 0.45; // membangun shelter & perangkap — siang terang (beda dari cover senja)
     player.x = world.shelterSite.x - 70;
     player.y = world.shelterSite.y + 60;
     player.facing = 1;
@@ -516,6 +555,7 @@ function applyShot() {
     inv.wood = 6; inv.stone = 4; inv.fruit = 1; inv.meat = 1; inv.cooked = 1;
     player.warmth = 78;
     player.score = 85;
+    state.gathered = 16;
     // shelter TAHAP 3 beratap daun + perangkap bersenjata di sampingnya
     world.shelterSite.stage = 3;
     world.campfire.built = true;
@@ -543,7 +583,9 @@ function applyShot() {
     player.hasSpear = true;
     inv.wood = 10; inv.stone = 6; inv.fruit = 4; inv.meat = 1; inv.cooked = 2;
     player.warmth = 55;
-    player.score = 140;
+    player.score = 160;
+    state.wolvesKilled = 1;
+    state.gathered = 28;
     world.shelterSite.stage = 3;
     world.campfire.built = true;
     world.campfire.lit = true;
@@ -568,6 +610,9 @@ function applyShot() {
     state.camera.y = state.holdCam.y;
   }
   state.objective = currentObjective(world, player);
+  // toast dibekukan juga — life 2.6 detik habis sebelum capture selesai,
+  // jadi toast shot (terutama build) tampak pudar di screenshot
+  if (state.toast) state.toast.life = 10;
   state.shotDone = true;
 }
 

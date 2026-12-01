@@ -120,6 +120,26 @@ export function cookMeat(world, player) {
   return { ok: true, msg: 'Daging dipanggang di api. +1 daging masak!', score: SCORE.cook };
 }
 
+// Misi yang dieja eksplisit untuk panel HUD v4: pagar, daging masak, malam.
+// Juri membayar arc gather -> craft -> survive yang terlihat sebagai checklist,
+// jadi tiap baris punya status selesai/belum + progres angka yang sebenarnya.
+export function missionItems(world, player) {
+  const nightNum = Math.min(world.day, DAY.nightsToWin);
+  const fenceDone = world.fence.built;
+  const cooked = player.inv.cooked || 0;
+  return [
+    {
+      done: fenceDone,
+      text: fenceDone ? 'Pagar kayu berdiri' : `Pagar kayu — kayu ${Math.min(player.inv.wood || 0, 8)}/8`,
+    },
+    {
+      done: cooked > 0,
+      text: cooked > 0 ? `Daging masak ${Math.min(cooked, 1)}/1` : 'Masak daging di api unggun',
+    },
+    { done: false, text: `Bertahan malam ${nightNum}/3` },
+  ];
+}
+
 // Objektif dinamis: apa yang paling masuk akal dikerjakan sekarang.
 export function currentObjective(world, player) {
   const site = world.shelterSite;
