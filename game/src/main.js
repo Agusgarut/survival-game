@@ -1,10 +1,10 @@
 // PULAU SENJA — main: loop game, state machine (judul -> main -> menang/kalah),
 // kamera, kumpul, serang, spawn serigala, lapar, dan orkestrasi semua sistem.
-import { VIEW, WORLD, DAY, PLAYER, WOLF, YIELD } from './config.js';
+import { VIEW, WORLD, DAY, PLAYER, WOLF, YIELD, SCORE } from './config.js';
 import { createWorld } from './world.js';
 import { createPlayer, createWolf, updateWolf, damageWolf } from './entities.js';
 import {
-  buildShelterStage, buildCampfire, refuelFire, craftSpear, buildTrap,
+  buildShelterStage, buildCampfire, refuelFire, craftSpear, buildTrap, buildFence,
   eatFruit, eatMeat, cookMeat, currentObjective,
 } from './craft.js';
 import { createInput } from './input.js';
@@ -42,6 +42,10 @@ function freshState() {
     endStats: [],
     time: 0,
     lastSpawnNight: 0,
+    lastDay: 1,
+    coldToastTimer: 0,
+    cameraHold: false, // staging screenshot: true = kamera dikunci di holdCam
+    holdCam: null,
     wolvesKilled: 0,
     gathered: 0,
     shotDone: false,
@@ -56,11 +60,13 @@ function setToast(text, good) {
 function act(result) {
   if (!result) return;
   if (result.ok) {
+    if (result.score) state.player.score += result.score;
     setToast(result.msg || 'Berhasil!', true);
     if (result.msg && result.msg.includes('Shelter')) audio.sfxBuild();
     else if (result.msg && result.msg.includes('Api')) audio.sfxFire();
     else if (result.msg && result.msg.includes('Tombak')) audio.sfxBuild();
     else if (result.msg && result.msg.includes('Perangkap')) audio.sfxTrap();
+    else if (result.msg && result.msg.includes('Pagar')) audio.sfxBuild();
     else if (result.msg && (result.msg.includes('dimakan') || result.msg.includes('dipanggang'))) audio.sfxEat();
   } else if (result.why) {
     setToast(result.why, false);
@@ -126,6 +132,21 @@ function updatePlayer(dt) {
     player.health -= PLAYER.starveDamagePerSecond * dt;
     if (Math.random() < dt * 0.5) setToast('Lapar! Cari buah di semak beri.', false);
   }
+  // kehangatan: turun di malam & hujan, pulih di dekat api — kayu vs hangat
+  const nearFireWarm = world.campfire.lit
+    && Math.hypot(player.x - world.campfire.x, player.y - world.campfire.y) < 150;
+  if (world.isNight() && !nearFireWarm) player.warmth -= PLAYER.warmthDrainNightPerSecond * dt;
+  if (world.rain.active && !nearFireWarm) player.warmth -= PLAYER.warmthDrainRainPerSecond * dt;
+  if (nearFireWarm) player.warmth += PLAYER.warmthRecoverNearFirePerSecond * dt;
+  player.warmth = Math.max(0, Math.min(PLAYER.maxWarmth, player.warmth));
+  if (player.warmth <= 0) {
+    player.health -= PLAYER.coldDamagePerSecond * dt;
+    state.coldToastTimer -= dt;
+    if (state.coldToastTimer <= 0) {
+      state.coldToastTimer = 6;
+      setToast('Kedinginan! Dekati api / tambah kayu (E).', false);
+    }
+  }
   // regen di dekat shelter lengkap / api saat kenyang
   const nearShelter = Math.hypot(player.x - world.shelterSite.x, player.y - world.shelterSite.y) < 120
     && world.shelterSite.stage >= world.shelterSite.maxStage;
@@ -141,7 +162,8 @@ function updatePlayer(dt) {
     state.endStats = [
       `Bertahan sampai Hari ${world.day} — ${world.phaseName()}`,
       `Serigala dikalahkan: ${state.wolvesKilled} • Bahan dikumpulkan: ${state.gathered}`,
-      `Shelter tahap ${world.shelterSite.stage}/3 • Tombak: ${player.hasSpear ? 'ya' : 'belum'}`,
+      `Shelter tahap ${world.shelterSite.stage}/3 • Tombak: ${player.hasSpear ? 'ya' : 'belum'} • Pagar: ${world.fence.built ? 'ya' : 'belum'}`,
+      `SKOR: ${player.score}`,
     ];
     state.screen = SCREEN_OVER;
     return;
@@ -202,6 +224,7 @@ function updatePlayer(dt) {
   if (input.wasPressed('4')) act(craftSpear(world, player));
   if (input.wasPressed('5')) act(buildTrap(world, player));
   if (input.wasPressed('6')) act(cookMeat(world, player));
+  if (input.wasPressed('7')) act(buildFence(world, player));
   if (input.wasPressed('b')) state.showBuildMenu = !state.showBuildMenu;
 }
 
@@ -234,6 +257,7 @@ function tryGather(res) {
   const got = world.harvest(res);
   player.inv[got.item] = (player.inv[got.item] || 0) + got.amount;
   state.gathered += got.amount;
+  player.score += SCORE.gather;
   const names = { wood: 'kayu', stone: 'batu', fruit: 'buah' };
   setToast(`+${got.amount} ${names[got.item]}!`, true);
   if (res.hp <= 0) {
@@ -266,6 +290,7 @@ function tryAttack(wx, wy) {
     state.world.burstDust(w.x, w.y, 4);
     if (killed) {
       state.wolvesKilled += 1;
+      player.score += SCORE.kill;
       player.inv.meat = (player.inv.meat || 0) + 1;
       setToast('Serigala dikalahkan! +1 daging mentah — masak di api.', true);
     } else {
@@ -323,6 +348,7 @@ function updateWolves(dt) {
 }
 
 function updateCamera(dt) {
+  if (state.cameraHold) return; // staging screenshot: kamera dikunci
   const { player, camera } = state;
   const tx = clamp(player.x - VIEW.width / 2, 0, WORLD.width - VIEW.width);
   const ty = clamp(player.y - VIEW.height / 2, 0, WORLD.height - VIEW.height);
@@ -338,7 +364,8 @@ function checkWin() {
     state.endStats = [
       `Bertahan ${DAY.nightsToWin} malam di Pulau Senja`,
       `Serigala dikalahkan: ${state.wolvesKilled} • Bahan dikumpulkan: ${state.gathered}`,
-      `Shelter tahap ${world.shelterSite.stage}/3 • Tombak: ${player.hasSpear ? 'ya' : 'belum'}`,
+      `Shelter tahap ${world.shelterSite.stage}/3 • Tombak: ${player.hasSpear ? 'ya' : 'belum'} • Pagar: ${world.fence.built ? 'ya' : 'belum'}`,
+      `SKOR: ${player.score}`,
     ];
     state.screen = SCREEN_WIN;
   }
@@ -349,12 +376,21 @@ function update(dt) {
   state.time += dt;
   window.__pulauTimeOfDay = world.time;
   window.__pulauFireLit = world.campfire.lit;
+  window.__pulauWarmth = player.warmth;
+  window.__pulauScore = player.score;
+  window.__pulauFence = world.fence.built;
   if (state.toast) {
     state.toast.life -= dt;
     if (state.toast.life <= 0) state.toast = null;
   }
   if (state.screen !== SCREEN_PLAY || state.paused) return;
-  world.update(dt, player);
+  world.update(dt, player, { x: state.camera.x + VIEW.width / 2, y: state.camera.y + VIEW.height / 2 });
+  // selamat satu malam penuh -> skor + toast fajar
+  if (world.day > state.lastDay) {
+    state.lastDay = world.day;
+    player.score += SCORE.night;
+    setToast(`☀️ Fajar hari ${world.day} — selamat dari malam! +${SCORE.night} skor`, true);
+  }
   updatePlayer(dt);
   updateWolves(dt);
   updateCamera(dt);
@@ -366,51 +402,84 @@ function update(dt) {
 // Setiap shot memainkan aturan beneran dari dunia segar dengan autopilot
 // sederhana, jadi framenya adalah game asli — bukan komposisi.
 function applyShot() {
-  const shot = SHOT || 'day';
+  const shot = SHOT === 'day' ? 'dusk' : (SHOT || 'dusk');
   const world = state.world;
   const player = state.player;
   const inv = player.inv;
+
+  // kepiting & ikan di pantai selatan-timur — kelihatan di shot senja & hujan
+  // (kamera dikunci 1160,620: frame x 1160..2440, y 620..1340; still = diam)
+  function stageBeachLife() {
+    const crabAngles = [28, 34, 40].map((d) => d * Math.PI / 180);
+    world.crabs.forEach((c, i) => {
+      if (i >= crabAngles.length) return;
+      c.a = crabAngles[i]; c.f = 0.95; c.still = true;
+      const p = world.beachPoint(c.a, c.f);
+      c.x = p.x; c.y = p.y;
+    });
+    const fishAngles = [32, 34].map((d) => d * Math.PI / 180);
+    world.fish.forEach((f, i) => {
+      if (i >= fishAngles.length) return;
+      f.a = fishAngles[i]; f.f = 1.05; f.still = true;
+      const p = world.beachPoint(f.a, f.f);
+      f.x = p.x; f.y = p.y;
+    });
+  }
   if (shot === 'title') {
     state.screen = SCREEN_TITLE;
     state.shotDone = true;
     return;
   }
   state.screen = SCREEN_PLAY;
-  if (shot === 'day') {
-    world.time = 0.3;
-    player.x = world.cx - 260;
-    player.y = world.cy + 200;
-    inv.wood = 4; inv.stone = 2; inv.fruit = 3;
-    // autopilot: jalan ke palem terdekat & tebang 1x
-    const palm = world.palms.find((p) => p.hp > 0);
-    if (palm) {
-      player.x = palm.x - 50;
-      player.y = palm.y + 40;
-      player.facing = 1;
-      player.swing = 0.6;
-      palm.shake = 0.7;
-      world.burstLeaves(palm.x, palm.y, 8);
-    }
-    // burung & kupu-kupu di sekitar pemain (posisi FINAL) supaya kehidupan siang kebaca
+  if (shot === 'dusk') {
+    // COVER: senja — langit oranye-ungu, api menyala, shelter tahap 3, pagar,
+    // pemain, palem, kepiting & ikan di pantai selatan-timur.
+    world.time = 0.66; // senja akhir — laut oranye, overlay gelap lebih terasa
+    player.x = world.campfire.x - 90;
+    player.y = world.campfire.y + 60;
+    player.facing = 1;
+    player.swing = 0.5;
+    player.hasSpear = true;
+    inv.wood = 6; inv.stone = 4; inv.fruit = 2; inv.meat = 1; inv.cooked = 1;
+    player.warmth = 85;
+    player.score = 60;
+    world.shelterSite.stage = 3;
+    world.campfire.built = true;
+    world.campfire.lit = true;
+    world.campfire.fuel = 80;
+    world.campfire.roasting = true;
+    world.fence.built = true;
+    // burung & kupu-kupu di frame senja (posisi dunia, kamera dikunci 1160,700)
     world.birds.forEach((b, i) => {
-      b.x = player.x - 300 + i * 150;
-      b.y = player.y - 180 + (i % 2) * 90;
+      b.x = 1400 + i * 170;
+      b.y = 830 + (i % 2) * 90;
       b.dir = i % 2 ? -1 : 1;
     });
     world.butterflies.forEach((bf, i) => {
-      bf.hx = player.x - 160 + i * 70;
-      bf.hy = player.y + 60 + (i % 3) * 50;
+      bf.hx = 1500 + i * 80;
+      bf.hy = 1080 + (i % 3) * 60;
     });
+    stageBeachLife();
+    // kamera dikunci: camp + pantai selatan satu frame
+    state.cameraHold = true;
+    state.holdCam = { x: 1160, y: 620 };
+    world.burstSparks(world.campfire.x, world.campfire.y, 12);
+    world.burstSmoke(world.campfire.x, world.campfire.y);
+    setToast('🌇 SENJA — api menyala, shelter siap. Malam 1/3 menanti!', true);
   } else if (shot === 'night') {
     world.time = 0.8;
     player.x = world.campfire.x - 90;
     player.y = world.campfire.y + 60;
     player.hasSpear = true;
-    inv.wood = 8; inv.stone = 5; inv.fruit = 2; inv.meat = 1;
+    inv.wood = 8; inv.stone = 5; inv.fruit = 2; inv.meat = 1; inv.cooked = 1;
+    player.warmth = 62;
+    player.score = 120;
     world.campfire.built = true;
     world.campfire.lit = true;
     world.campfire.fuel = 80;
+    world.campfire.roasting = true;
     world.shelterSite.stage = 2;
+    world.fence.built = true;
     // cegah spawn malam otomatis (yang dulu menaruh 2 serigala acak di luar frame)
     state.lastSpawnNight = world.day;
     // 5 serigala, SEMUANYA di dalam frame — ancaman kebaca sekali lirik.
@@ -434,7 +503,7 @@ function applyShot() {
       w.hold = true;
       state.wolves.push(w);
     }
-    setToast('🌙 5 serigala muncul dari hutan!', false);
+    setToast('+1 Daging Masak — dipanggang di api!', true);
     world.burstSparks(world.campfire.x, world.campfire.y, 12);
     world.burstSmoke(world.campfire.x, world.campfire.y);
   } else if (shot === 'build') {
@@ -444,40 +513,60 @@ function applyShot() {
     player.facing = 1;
     player.swing = 0.5;
     player.hasSpear = true;
-    inv.wood = 6; inv.stone = 4; inv.fruit = 1;
+    inv.wood = 6; inv.stone = 4; inv.fruit = 1; inv.meat = 1; inv.cooked = 1;
+    player.warmth = 78;
+    player.score = 85;
     // shelter TAHAP 3 beratap daun + perangkap bersenjata di sampingnya
     world.shelterSite.stage = 3;
     world.campfire.built = true;
     world.campfire.lit = true;
     world.campfire.fuel = 60;
+    world.campfire.roasting = true;
+    world.fence.built = true;
     world.traps.push({ x: world.shelterSite.x - 160, y: world.shelterSite.y + 110, armed: true, caught: null });
     state.showBuildMenu = true;
     state.message = 'Shelter lengkap + perangkap terpasang — siap hadapi malam.';
+    setToast('+1 Daging Masak — dipanggang di api!', true);
   } else if (shot === 'rain') {
     world.time = 0.35;
     world.rain.active = true;
     world.rain.intensity = 1.0;
     world.rain.duration = 60;
-    // kilat menyambar saat frame diambil (flash mereda pelan 0.35/dtk)
+    // kilat menyambar saat frame diambil (flash mereda pelan 0.35/dtk;
+    // timer 1.0 -> menyambar ulang 1 dtk kemudian, jadi flash masih kuat
+    // saat screenshot diambil ~1.5 dtk setelah load)
     world.lightning.flash = 1;
-    world.lightning.timer = 3;
+    world.lightning.timer = 1.0;
     world.lightning.x = 0.62;
     player.x = world.campfire.x - 60;
     player.y = world.campfire.y + 40;
-    inv.wood = 10; inv.stone = 6; inv.fruit = 4; inv.cooked = 2;
+    player.hasSpear = true;
+    inv.wood = 10; inv.stone = 6; inv.fruit = 4; inv.meat = 1; inv.cooked = 2;
+    player.warmth = 55;
+    player.score = 140;
     world.shelterSite.stage = 3;
     world.campfire.built = true;
     world.campfire.lit = true;
     world.campfire.fuel = 70;
-    // hujan: partikel tetes di sekitar pemain (2x lipat, lebih rapat)
+    world.campfire.roasting = true;
+    world.fence.built = true;
+    stageBeachLife();
+    // kamera dikunci seperti shot senja: camp + pantai selatan satu frame
+    state.cameraHold = true;
+    state.holdCam = { x: 1160, y: 620 };
+    // hujan: partikel tetes di sekitar PUSAT KAMERA (2x lipat, lebih rapat)
     for (let i = 0; i < 120; i += 1) {
       world.spawnParticle({
-        kind: 'rain', x: player.x + (Math.random() - 0.5) * 900, y: player.y - 360 + Math.random() * 500,
+        kind: 'rain', x: 1800 + (Math.random() - 0.5) * 1400, y: 600 + Math.random() * 500,
         vx: -30, vy: 520, life: 0.9, maxLife: 0.9, size: 9 + Math.random() * 7,
       });
     }
   }
   updateCamera(1);
+  if (state.cameraHold && state.holdCam) {
+    state.camera.x = state.holdCam.x;
+    state.camera.y = state.holdCam.y;
+  }
   state.objective = currentObjective(world, player);
   state.shotDone = true;
 }
@@ -491,7 +580,7 @@ function frame(now) {
   if (state.screen === SCREEN_TITLE) {
     // dunia latar bergerak pelan di judul
     state.world.time = 0.32 + Math.sin(now / 9000) * 0.04;
-    state.world.update(dt, null);
+    state.world.update(dt, null, { x: state.camera.x + VIEW.width / 2, y: state.camera.y + VIEW.height / 2 });
     if (input.mouse.clicked || input.wasPressed('space') || input.wasPressed('enter')) {
       audio.unlockAudio();
       audio.startAmbient();

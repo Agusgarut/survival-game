@@ -18,8 +18,15 @@ export const PLAYER = {
   speed: 235,
   maxHealth: 100,
   maxHunger: 100,
+  maxWarmth: 100,
   hungerDrainPerSecond: 0.55, // ~3 menit tanpa makan dari penuh
   starveDamagePerSecond: 2.2,
+  // kehangatan: habis di malam & hujan, pulih di dekat api — trade-off kayu vs hangat
+  warmthDrainNightPerSecond: 1.1, // semalam (~43 dtk) tanpa api: -47
+  warmthDrainRainPerSecond: 0.7,
+  warmthRecoverNearFirePerSecond: 5,
+  warmthRefuelBonus: 8, // tambah kayu ke api langsung menghangatkan
+  coldDamagePerSecond: 1.5, // kehangatan 0 -> darah berkurang
   regenNearShelterPerSecond: 1.6,
   attackRange: 62,
   attackArc: 1.35,
@@ -54,6 +61,17 @@ export const COST = {
   campfire: { wood: 5, stone: 3 },
   spear: { wood: 3, stone: 2 },
   trap: { wood: 4, stone: 0 },
+  fence: { wood: 8, stone: 0 }, // pagar kayu: ring pasak di sekeliling camp
+};
+
+// Skor: naik saat kumpul/bangun/usir serigala/selamat semalam — win arc kebaca.
+export const SCORE = {
+  gather: 2, // per kumpul resource
+  build: 25, // tiap bangunan selesai (shelter tahap, api, pagar)
+  craft: 15, // tombak / perangkap
+  cook: 10, // tiap daging dipanggang
+  kill: 30, // tiap serigala dikalahkan
+  night: 50, // selamat satu malam penuh
 };
 
 export const YIELD = {
@@ -89,6 +107,8 @@ export const PALETTE = {
   ink: '#3a2a18',
   health: '#e84545',
   hunger: '#f2a541',
+  warmth: '#ff7a3d',
+  warmthCold: '#ff3b30',
   fire: '#ffb347',
   fireCore: '#ffe08a',
 };

@@ -14,6 +14,8 @@ export function createPlayer(x, y) {
     eatAnim: 0,
     health: PLAYER.maxHealth,
     hunger: PLAYER.maxHunger,
+    warmth: PLAYER.maxWarmth,
+    score: 0,
     inv: { wood: 0, stone: 0, fruit: 2, meat: 0, cooked: 0 },
     hasSpear: false,
     attackTimer: 0,
@@ -140,6 +142,22 @@ export function updateWolf(wolf, dt, world, player, onBite) {
   if (ex * ex + ey * ey > 0.95) {
     wolf.x -= wolf.vx * dt * 2;
     wolf.y -= wolf.vy * dt * 2;
+  }
+  // pagar kayu: serigala tidak bisa masuk ring camp — dipaksa mundur ke tepi
+  if (world.fence && world.fence.built) {
+    const c = world.fenceCenter();
+    const r = world.fenceRadius();
+    const dxf = wolf.x - c.x;
+    const dyf = wolf.y - c.y;
+    const df = Math.hypot(dxf, dyf) || 1;
+    if (df < r - 6) {
+      wolf.x = c.x + (dxf / df) * (r - 6);
+      wolf.y = c.y + (dyf / df) * (r - 6);
+      if (wolf.state === 'approach' || wolf.state === 'attack') {
+        wolf.state = 'stalk';
+        wolf.stateTimer = 2 + Math.random() * 2;
+      }
+    }
   }
 }
 

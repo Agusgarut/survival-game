@@ -1,6 +1,6 @@
 // PULAU SENJA — craft: semua aturan bangun & masak. Satu resource bisa jadi
 // makan, bisa jadi bahan — pilihan yang mengorbankan satu hal demi hal lain.
-import { COST, YIELD } from './config.js';
+import { COST, YIELD, SCORE, DAY } from './config.js';
 
 export function canAfford(inv, cost) {
   return Object.entries(cost).every(([k, v]) => (inv[k] || 0) >= v);
@@ -25,7 +25,22 @@ export function buildShelterStage(world, player) {
   pay(player.inv, cost);
   site.stage += 1;
   const names = ['', 'Rangka shelter berdiri!', 'Dinding terpasang!', 'Atap daun selesai — shelter lengkap!'];
-  return { ok: true, msg: names[site.stage], done: site.stage >= site.maxStage };
+  return { ok: true, msg: names[site.stage], done: site.stage >= site.maxStage, score: SCORE.build };
+}
+
+// Pagar kayu: ring pasak di sekeliling camp — serigala tidak bisa masuk.
+export function buildFence(world, player) {
+  const fence = world.fence;
+  if (fence.built) return { ok: false, why: 'Pagar kayu sudah berdiri mengelilingi camp.' };
+  const c = world.fenceCenter();
+  const dist = Math.hypot(player.x - c.x, player.y - c.y);
+  if (dist > 260) return { ok: false, why: 'Dekati camp (shelter / api unggun) dulu.' };
+  if (!canAfford(player.inv, COST.fence)) {
+    return { ok: false, why: `Pagar kayu butuh ${COST.fence.wood} kayu — kumpulkan dulu.` };
+  }
+  pay(player.inv, COST.fence);
+  fence.built = true;
+  return { ok: true, msg: 'Pagar kayu berdiri! Serigala tidak bisa masuk camp.', score: SCORE.build };
 }
 
 export function buildCampfire(world, player) {
@@ -40,7 +55,7 @@ export function buildCampfire(world, player) {
   fire.built = true;
   fire.lit = true;
   fire.fuel = fire.maxFuel;
-  return { ok: true, msg: 'Api unggun menyala! Serigala takut mendekat.' };
+  return { ok: true, msg: 'Api unggun menyala! Serigala takut mendekat.', score: SCORE.build };
 }
 
 export function refuelFire(world, player) {
@@ -51,7 +66,8 @@ export function refuelFire(world, player) {
   if ((player.inv.wood || 0) < 2) return { ok: false, why: 'Butuh 2 kayu untuk menambah bahan bakar.' };
   player.inv.wood -= 2;
   fire.fuel = Math.min(fire.maxFuel, fire.fuel + 45);
-  return { ok: true, msg: 'Kayu ditambahkan — api makin besar!' };
+  player.warmth = Math.min(100, (player.warmth || 0) + 8);
+  return { ok: true, msg: 'Kayu ditambahkan — api makin besar, badan menghangat!' };
 }
 
 export function craftSpear(world, player) {
@@ -61,7 +77,7 @@ export function craftSpear(world, player) {
   }
   pay(player.inv, COST.spear);
   player.hasSpear = true;
-  return { ok: true, msg: 'Tombak dibuat! Jangkauan serang lebih jauh, damage 2x.' };
+  return { ok: true, msg: 'Tombak dibuat! Jangkauan serang lebih jauh, damage 2x.', score: SCORE.craft };
 }
 
 export function buildTrap(world, player) {
@@ -71,7 +87,7 @@ export function buildTrap(world, player) {
   if (world.traps.length >= 2) return { ok: false, why: 'Maksimal 2 perangkap.' };
   pay(player.inv, COST.trap);
   world.traps.push({ x: player.x + player.facing * 60, y: player.y + 30, armed: true, caught: null });
-  return { ok: true, msg: 'Perangkap dipasang — serigala yang menginjaknya tertangkap!' };
+  return { ok: true, msg: 'Perangkap dipasang — serigala yang menginjaknya tertangkap!', score: SCORE.craft };
 }
 
 export function eatFruit(player) {
@@ -100,7 +116,8 @@ export function cookMeat(world, player) {
   if ((player.inv.meat || 0) <= 0) return { ok: false, why: 'Tidak ada daging mentah. Kalahkan serigala dulu!' };
   player.inv.meat -= 1;
   player.inv.cooked = (player.inv.cooked || 0) + 1;
-  return { ok: true, msg: 'Daging dipanggang di api. +1 daging masak!' };
+  fire.roasting = true; // daging kelihatan dipanggang di atas api
+  return { ok: true, msg: 'Daging dipanggang di api. +1 daging masak!', score: SCORE.cook };
 }
 
 // Objektif dinamis: apa yang paling masuk akal dikerjakan sekarang.
@@ -108,11 +125,13 @@ export function currentObjective(world, player) {
   const site = world.shelterSite;
   const fire = world.campfire;
   const night = world.isNight();
+  const nightNum = Math.min(world.day, DAY.nightsToWin);
   if (player.health < 35) return '❤ Darah kritis! Makan buah / daging, berlindung di shelter.';
+  if ((player.warmth || 100) < 30) return '🥶 Kedinginan! Dekati api unggun / tambah kayu (E) untuk hangat.';
   if (night) {
-    if (fire.lit) return '🌙 MALAM: jaga api tetap menyala — serigala takut cahaya!';
-    if (player.hasSpear) return '🌙 MALAM: serigala datang! Bertahan dengan tombakmu.';
-    return '🌙 MALAM: serigala datang! Lari ke api / shelter, atau lawan.';
+    if (fire.lit) return `🌙 MALAM ${nightNum}/3: jaga api tetap menyala — serigala takut cahaya! Bertahan 3 malam untuk menang.`;
+    if (player.hasSpear) return `🌙 MALAM ${nightNum}/3: serigala datang! Bertahan dengan tombakmu — 3 malam untuk menang.`;
+    return `🌙 MALAM ${nightNum}/3: serigala datang! Lari ke api / shelter, atau lawan.`;
   }
   const phase = world.phaseName();
   const dayIcon = phase === 'FAJAR' ? '🌅' : phase === 'SENJA' ? '🌇' : '☀️';
@@ -127,5 +146,6 @@ export function currentObjective(world, player) {
   }
   if (!fire.built) return `${dayLabel} shelter lengkap! Sekarang bangun api unggun (tekan 3).`;
   if (!player.hasSpear) return `${dayLabel} buat tombak (tekan 4) sebelum malam tiba.`;
-  return `${dayLabel} persiapan lengkap. Kumpulkan stok, masak daging, tunggu malam.`;
+  if (!world.fence.built) return `${dayLabel} bangun pagar kayu (tekan 7) untuk lindungi camp sebelum malam ${nightNum}/3.`;
+  return `${dayLabel} persiapan lengkap. Masak daging, kumpulkan stok, tunggu malam ${nightNum}/3.`;
 }

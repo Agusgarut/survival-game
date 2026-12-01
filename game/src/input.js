@@ -1,5 +1,5 @@
 // PULAU SENJA — input: keyboard + mouse, satu sumber kebenaran untuk semua aksi.
-// WASD/panah gerak, klik = kumpul/serang (sesuai konteks), E interaksi, 1-4 aksi
+// WASD/panah gerak, klik = kumpul/serang (sesuai konteks), E interaksi, 1-7 aksi
 // cepat, Space serang, P/Esc jeda, klik apa pun = mulai dari layar judul.
 export function createInput(canvas) {
   const keys = new Set();

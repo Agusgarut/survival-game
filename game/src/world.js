@@ -75,13 +75,32 @@ export function createWorld(seed) {
 
   // --- Titik bangun shelter: dataran dekat tengah, ditandai tiang + tali ---
   const shelterSite = { x: cx + 40, y: cy - 30, stage: 0, maxStage: 3 };
-  const campfire = { x: cx + 150, y: cy + 90, built: false, lit: false, fuel: 0, maxFuel: 100, flicker: 0 };
+  const campfire = { x: cx + 150, y: cy + 90, built: false, lit: false, fuel: 0, maxFuel: 100, flicker: 0, roasting: false };
   const traps = []; // {x, y, armed, caught}
+  // pagar kayu: ring pasak di sekeliling camp (tengah shelter <-> api)
+  const fence = { built: false };
+  const fenceCenter = () => ({ x: (shelterSite.x + campfire.x) / 2, y: (shelterSite.y + campfire.y) / 2 });
+  const fenceRadius = () => Math.hypot(shelterSite.x - campfire.x, shelterSite.y - campfire.y) / 2 + 90;
+  // kehidupan pantai: kepiting merah di pasir + ikan di air dangkal
+  // (a = sudut mengelilingi pulau, f = jarak relatif: 0.95 pasir, ~1.03 laut dangkal)
+  const beachPoint = (a, f) => ({ x: cx + Math.cos(a) * rx * f, y: cy + Math.sin(a) * ry * f });
+  const crabs = Array.from({ length: 6 }, (_, i) => {
+    const a = rng() * TAU;
+    const p = beachPoint(a, 0.95);
+    return { a, f: 0.95, x: p.x, y: p.y, dir: rng() < 0.5 ? 1 : -1, speed: 0.02 + rng() * 0.02, phase: rng() * TAU };
+  });
+  const fish = Array.from({ length: 5 }, (_, i) => {
+    const a = rng() * TAU;
+    const f = 1.01 + rng() * 0.05;
+    const p = beachPoint(a, f);
+    return { a, f, x: p.x, y: p.y, dir: rng() < 0.5 ? 1 : -1, speed: 0.03 + rng() * 0.03, phase: rng() * TAU, hue: ['#7fb8d8', '#a8c8d8', '#6aa8c8'][i % 3] };
+  });
 
   return {
     seed, rng, cx, cy, rx, ry,
     palms, rocks, bushes, flowers, tufts, shells,
-    shelterSite, campfire, traps,
+    shelterSite, campfire, traps, fence, fenceCenter, fenceRadius, beachPoint,
+    crabs, fish,
     // kehidupan siang: burung terbang + kupu-kupu di sekitar bunga
     birds: Array.from({ length: 5 }, (_, i) => ({
       x: cx - 500 + rng() * 1000, y: cy - 350 + rng() * 700,
@@ -185,7 +204,7 @@ export function createWorld(seed) {
     },
 
     // --- Update dunia tiap frame ---
-    update(dt, player) {
+    update(dt, player, center) {
       this.time += dt / DAY.lengthSeconds;
       if (this.time >= 1) { this.time -= 1; this.day += 1; }
       this.wavePhase += dt;
@@ -205,13 +224,14 @@ export function createWorld(seed) {
           rain.active = false;
           rain.timer = 70 + Math.random() * 90;
         }
-        // tetes hujan jadi partikel di sekitar kamera (posisi pemain)
-        // makin deras makin rapat: 3 + intensitas*5 tetes per frame
-        if (player) {
+        // tetes hujan jadi partikel di sekitar PUSAT KAMERA (bukan pemain,
+        // supaya hujan menutupi seluruh frame walau kamera dikunci staging)
+        const cc = center || (player ? { x: player.x, y: player.y } : null);
+        if (cc) {
           const drops = Math.round(3 + rain.intensity * 5);
           for (let i = 0; i < drops; i += 1) {
             this.spawnParticle({
-              kind: 'rain', x: player.x + (Math.random() - 0.5) * 900, y: player.y - 380 + Math.random() * 60,
+              kind: 'rain', x: cc.x + (Math.random() - 0.5) * 1400, y: cc.y - 400 + Math.random() * 80,
               vx: -30, vy: 520 + Math.random() * 120, life: 0.9, maxLife: 0.9, size: 9 + Math.random() * 7,
             });
           }
@@ -224,7 +244,21 @@ export function createWorld(seed) {
         this.campfire.flicker = Math.random();
         if (Math.random() < dt * 6) this.burstSparks(this.campfire.x, this.campfire.y, 1);
         if (Math.random() < dt * 2) this.burstSmoke(this.campfire.x, this.campfire.y);
-        if (this.campfire.fuel <= 0) { this.campfire.lit = false; this.campfire.fuel = 0; }
+        if (this.campfire.fuel <= 0) { this.campfire.lit = false; this.campfire.fuel = 0; this.campfire.roasting = false; }
+      }
+
+      // kepiting menyusuri pasir, ikan berenang di air dangkal (mengelilingi pulau)
+      // still=true (staging screenshot) = diam di tempat, jangan pakai dir=0
+      // karena dir juga dipakai sebagai arah hadap saat menggambar ikan
+      for (const c of this.crabs) {
+        c.a += (c.still ? 0 : c.dir) * c.speed * dt;
+        const p = this.beachPoint(c.a, c.f);
+        c.x = p.x; c.y = p.y;
+      }
+      for (const f of this.fish) {
+        f.a += (f.still ? 0 : f.dir) * f.speed * dt;
+        const p = this.beachPoint(f.a, f.f);
+        f.x = p.x; f.y = p.y + Math.sin(this.time * 50 + f.phase) * 4;
       }
 
       // daun jatuh dari palem sesekali
