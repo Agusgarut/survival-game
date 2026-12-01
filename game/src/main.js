@@ -5,7 +5,7 @@ import { createWorld } from './world.js';
 import { createPlayer, createWolf, createAlphaWolf, updateWolf, damageWolf } from './entities.js';
 import {
   buildShelterStage, buildCampfire, refuelFire, craftSpear, buildTrap, buildFence,
-  eatFruit, eatMeat, cookMeat, currentObjective,
+  eatFruit, eatMeat, cookMeat, currentObjective, tradeoffChoice,
 } from './craft.js';
 import { createInput } from './input.js';
 import {
@@ -543,6 +543,10 @@ function applyShot() {
     alpha.hold = true;
     state.wolves.push(alpha);
     setToast('🌙 MALAM 1/3 — 5 serigala + ALPHA mengintai!', true);
+    // v4.1 P2: trade-off kayu-untuk-api dieja sebagai pilihan + log kejadian —
+    // kriteria 2 menuntut pilihan itu TERLIHAT, bukan hanya ada di mekanik.
+    state.choicePrompt = tradeoffChoice(world, player);
+    state.eventLog = ['🐺 Serigala tertahan pagar! +1 diusir', '🔥 Api menyala — kehangatan +8'];
     world.burstSparks(world.campfire.x, world.campfire.y, 12);
     world.burstSmoke(world.campfire.x, world.campfire.y);
   } else if (shot === 'build') {

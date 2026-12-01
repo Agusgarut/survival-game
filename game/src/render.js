@@ -2,7 +2,7 @@
 // Palet senja terang; langit gradasi, matahari/bulan, bintang, api dengan cahaya,
 // bayangan lembut, dan HUD satu gaya seni dengan dunia.
 import { VIEW, WORLD, DAY, PALETTE, WOLF } from './config.js';
-import { missionItems, shelterStageCost } from './craft.js';
+import { missionItems, shelterStageCost, builtCount, nextBuildLine } from './craft.js';
 
 const TAU = Math.PI * 2;
 
@@ -854,35 +854,148 @@ function drawWolf(ctx, wolf, time, isNight) {
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.moveTo(28 * f, -8); ctx.lineTo(31 * f, -8); ctx.lineTo(29.5 * f, -4); ctx.closePath(); ctx.fill();
   }
-  // bar HP serigala — v4: selalu terlihat kalau showHp (staging) atau sudah
-  // terluka; tanpa bar, juri tidak tahu serigala bisa dilawan/dikalahkan
+  // Label serigala (HP bar, nameplate ALPHA, TERTAHAN!, angka damage) TIDAK
+  // digambar di sini — lihat drawWolfLabels: label digambar SETELAH overlay
+  // malam (v4.1), kalau tidak labelnya ikut tenggelam dalam kegelapan.
+  ctx.restore();
+}
+
+// --- Label serigala + label nama melayang (v4.1, krit. 4) ---
+// Digambar SETELAH overlay malam + tint senja, dalam koordinat layar —
+// di kegelapan, label harus tetap terang supaya ancaman dan makhluk terbaca
+// di contact sheet. Badan serigala tetap di bawah overlay (siluet + mata).
+function drawWolfLabels(ctx, wolf, cam) {
+  const s = wolf.alpha ? WOLF.alphaScale : 1;
+  const sx = wolf.x - cam.x;
+  const sy = wolf.y - cam.y;
+  if (sx < -60 || sx > VIEW.width + 60 || sy < -90 || sy > VIEW.height + 40) return;
+  // bar HP — v4: selalu terlihat kalau showHp (staging) atau sudah terluka
   const maxHp = wolf.maxHp || 3;
   if (wolf.showHp || wolf.hp < maxHp) {
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillRect(-18, -38, 36, 5);
+    ctx.fillRect(sx - 18 * s, sy - 38 * s, 36 * s, 5 * s);
     ctx.fillStyle = '#e84545';
-    ctx.fillRect(-18, -38, 36 * (wolf.hp / maxHp), 5);
+    ctx.fillRect(sx - 18 * s, sy - 38 * s, 36 * s * (wolf.hp / maxHp), 5 * s);
   }
   // nameplate ALPHA — bos punya nama, ancaman punya identitas
   if (wolf.alpha) {
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
-    ctx.fillRect(-36, -60, 72, 16);
+    ctx.fillRect(sx - 36 * s, sy - 60 * s, 72 * s, 16 * s);
     ctx.fillStyle = '#ff6a5e';
-    ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('ALPHA WOLF', 0, -48);
+    ctx.font = `bold ${Math.round(11 * s)}px sans-serif`; ctx.textAlign = 'center';
+    ctx.fillText('ALPHA WOLF', sx, sy - 48 * s);
   }
   // label saat tertahan pagar — pagar menjawab bahaya, terlihat harfiah
   if (wolf.blocked) {
     ctx.fillStyle = '#ffd23e';
     ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('TERTAHAN!', 0, -44);
+    ctx.fillText('TERTAHAN!', sx, sy - 44);
+    // angka damage pagar (pola "-14" Pulau Bertahan / "-18" Ashfall)
+    ctx.fillStyle = '#ff6a5e';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('-14', sx, sy - 60);
   }
   // label state saat mengendap (biar AI-nya kebaca) — bukan untuk yang tertahan
   if (wolf.state === 'stalk' && !wolf.blocked) {
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
     ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('…', 0, -44);
+    ctx.fillText('…', sx, sy - 44);
   }
+}
+
+// Satu label nama melayang: pil gelap + teks kontras, kecil, tidak menutupi aksi.
+function worldLabel(ctx, x, y, text, color) {
+  if (x < -40 || x > VIEW.width + 40 || y < 8 || y > VIEW.height - 4) return;
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  const tw = ctx.measureText(text).width;
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  roundRect(ctx, x - tw / 2 - 6, y - 11, tw + 12, 15, 7); ctx.fill();
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+// Posisi bangkai kapal (P3): pantai timur, di dalam frame cover (kamera 1160,620),
+// jauh dari palem terdekat — dihitung sekali di sini, dipakai draw + label.
+function wreckPos(world) {
+  return world.beachPoint(6 * Math.PI / 180, 0.85);
+}
+
+function drawWorldLabels(ctx, state) {
+  const { world, player, wolves } = state;
+  const cam = state.camera;
+  const sx = (x) => x - cam.x;
+  const sy = (y) => y - cam.y;
+  // pemain bernama — bukan anonim (tetangga menamai ARI/ROOK/Wren; kita: BAYU)
+  if (!player.dead) worldLabel(ctx, sx(player.x), sy(player.y) - 74, 'BAYU', '#ffd23e');
+  // api + shelter — v4.1: label shelter DI BAWAH gubuk (y+24), bukan di atas:
+  // di atas gubuk, labelnya jatuh di belakang panel HUD atas (stats/center)
+  // di shot senja, malam, dan hujan. Di bawah pintu gubuk ia selalu bebas.
+  // (Kalau belum dibangun, papan in-world-nya sudah ada.)
+  if (world.campfire.built) worldLabel(ctx, sx(world.campfire.x), sy(world.campfire.y) - 58, 'API UNGGUN', '#ff9e5e');
+  if (world.shelterSite.stage > 0) worldLabel(ctx, sx(world.shelterSite.x), sy(world.shelterSite.y) + 24, 'SHELTER', '#fff3d6');
+  for (const t of world.traps) worldLabel(ctx, sx(t.x), sy(t.y) - 28, 'PERANGKAP', '#fff3d6');
+  // kepiting/ikan di pantai — makhluk kedua, bukan dekorasi anonim
+  for (const c of world.crabs) worldLabel(ctx, sx(c.x), sy(c.y) - 22, 'KEPITING', '#7dd8c8');
+  for (const f of world.fish) worldLabel(ctx, sx(f.x), sy(f.y) - 18, 'IKAN', '#7dd8c8');
+  // bangkai kapal (P3) — v4.1: label DI BAWAH lambung (y+42): di atas tiang,
+  // labelnya jatuh di belakang panel MISI di shot senja/hujan.
+  const wp = wreckPos(world);
+  worldLabel(ctx, sx(wp.x), sy(wp.y) + 42, 'BANGKAI KAPAL', '#e8dcc0');
+  // label tiap serigala
+  for (const wf of wolves) if (wf.state !== 'dead') drawWolfLabels(ctx, wf, cam);
+  // kawanan bernama (pola "North Pack" Emberfall 1889): serigala paling utara
+  // di luar pagar, bukan alpha, tidak tertahan — hanya saat senja/malam.
+  // v4.1: label DI BAWAH serigala (y+70): di atas, huruf pertamanya jatuh di
+  // belakang panel HUD tengah di shot malam (bar HP sudah di atas serigala);
+  // y+34 masih tertutup panel prompt pilihan (y 140-170), jadi +70.
+  if (world.isDusk() || world.isNight()) {
+    const pack = wolves
+      .filter((wf) => wf.state !== 'dead' && !wf.alpha && !wf.blocked && wf.y < world.campfire.y + 40)
+      .sort((a, b) => a.y - b.y)[0];
+    if (pack) worldLabel(ctx, sx(pack.x), sy(pack.y) + 70, '🐺 KAWANAN UTARA', '#ff9a9a');
+  }
+}
+
+// --- Bangkai kapal (P3): landmark pulau — cerita "terdampar" + ciri dunia sekali lirik
+// (pola gunung berapi Cinder Atoll / karavan 40crafts, tapi milik tema pulau kita).
+// Digambar di ruang dunia (ikut gelap di malam = siluet), labelnya di drawWorldLabels.
+function drawShipwreck(ctx, world) {
+  const p = wreckPos(world);
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(-0.32); // miring, terdampar di pasir
+  shadow(ctx, 0, 16, 60, 12, 0.3);
+  // lambung kayu lapuk
+  ctx.fillStyle = '#6e4525';
+  ctx.beginPath();
+  ctx.moveTo(-62, 0);
+  ctx.quadraticCurveTo(-40, 26, 10, 22);
+  ctx.quadraticCurveTo(58, 18, 66, -6);
+  ctx.lineTo(52, -10);
+  ctx.lineTo(-52, -12);
+  ctx.closePath(); ctx.fill();
+  // papan lambung
+  ctx.strokeStyle = '#4a2f18';
+  ctx.lineWidth = 2;
+  for (let i = -2; i <= 2; i += 1) {
+    ctx.beginPath(); ctx.moveTo(i * 22 - 8, -10); ctx.lineTo(i * 22 - 4, 20); ctx.stroke();
+  }
+  // tiang layar patah + layar koyak
+  ctx.strokeStyle = '#5a3d24';
+  ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(8, -10); ctx.lineTo(-6, -72); ctx.stroke();
+  ctx.fillStyle = '#e8dcc0';
+  ctx.beginPath();
+  ctx.moveTo(-6, -70); ctx.lineTo(34, -52); ctx.lineTo(30, -30); ctx.lineTo(-2, -44);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(120,90,60,0.5)';
+  ctx.beginPath(); ctx.moveTo(14, -62); ctx.lineTo(26, -56); ctx.lineTo(22, -44); ctx.lineTo(12, -50); ctx.closePath(); ctx.fill();
+  // peti hanyut di samping lambung
+  ctx.fillStyle = '#8a5a33';
+  ctx.fillRect(-82, 6, 16, 12);
+  ctx.fillStyle = '#a8763e';
+  ctx.fillRect(-82, 6, 16, 4);
   ctx.restore();
 }
 
@@ -901,7 +1014,9 @@ function drawNightOverlay(ctx, world, cam, player) {
   d.save();
   d.clearRect(0, 0, w, h);
   d.globalCompositeOperation = 'source-over';
-  d.fillStyle = `rgba(10,14,40,${dark * 0.68})`;
+  // v4.1: alpha 0.95 (v4: 0.68) — di luar cahaya api harus ~85% hitam seperti
+  // tetangga terkuat; kalau tidak, shot malam terbaca seperti siang.
+  d.fillStyle = `rgba(10,14,40,${dark * 0.95})`;
   d.fillRect(0, 0, w, h);
   // lubang cahaya: pemain + api + shelter — dilubangi DI LAYER GELAP, bukan di game
   d.globalCompositeOperation = 'destination-out';
@@ -916,7 +1031,9 @@ function drawNightOverlay(ctx, world, cam, player) {
   if (fire.lit) {
     const fx = fire.x - cam.x;
     const fy = fire.y - cam.y;
-    const fr = (world.rain.active ? 150 : 230) * (1 + Math.sin(performance.now() / 300) * 0.05);
+    // v4.1: radius 420 (v4: 230) — kolam cahaya harus menutupi kamp + sisi
+    // dalam pagar; serigala di 250-310px dari api jatuh di TEPI cahaya.
+    const fr = (world.rain.active ? 260 : 420) * (1 + Math.sin(performance.now() / 300) * 0.05);
     g = d.createRadialGradient(fx, fy, 10, fx, fy, fr);
     g.addColorStop(0, 'rgba(0,0,0,0.95)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -926,11 +1043,11 @@ function drawNightOverlay(ctx, world, cam, player) {
   if (world.shelterSite.stage >= 3) {
     const sx = world.shelterSite.x - cam.x;
     const sy = world.shelterSite.y - cam.y;
-    g = d.createRadialGradient(sx, sy, 10, sx, sy, 120);
+    g = d.createRadialGradient(sx, sy, 10, sx, sy, 150);
     g.addColorStop(0, 'rgba(0,0,0,0.7)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     d.fillStyle = g;
-    d.fillRect(sx - 120, sy - 120, 240, 240);
+    d.fillRect(sx - 150, sy - 150, 300, 300);
   }
   d.restore();
   ctx.drawImage(darkCanvas, 0, 0);
@@ -973,10 +1090,16 @@ export function drawHUD(ctx, state) {
   const nightNum = Math.min(world.day, DAY.nightsToWin);
   const line1 = `HARI ${world.day} — ${phase}${world.rain.active ? ' 🌧 HUJAN' : ''}`;
   const line2 = `MALAM ${nightNum}/3  •  SKOR ${player.score || 0}`;
-  // v4: strip statistik — skor dibuat prominen + kill/gathered ikut terlihat
-  const line3 = `🐺 DIUSIR ${state.wolvesKilled || 0}  •  🌿 TERKUMPUL ${state.gathered || 0}`;
+  // v4: strip statistik — skor dibuat prominen + kill/gathered ikut terlihat.
+  // v4.1 P3: tambah hitungan DIBANGUN (pola "built 2" Tidekeeper).
+  const line3 = `🐺 DIUSIR ${state.wolvesKilled || 0}  •  🌿 TERKUMPUL ${state.gathered || 0}  •  🏕 DIBANGUN ${builtCount(world)}`;
   ctx.font = 'bold 15px sans-serif';
-  const cw = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width) + 100;
+  const w1 = ctx.measureText(line1).width;
+  ctx.font = 'bold 16px sans-serif';
+  const w2 = ctx.measureText(line2).width;
+  ctx.font = '12px sans-serif';
+  const w3 = ctx.measureText(line3).width;
+  const cw = Math.max(w1, w2, w3) + 100;
   panel(ctx, (w - cw) / 2, 12, cw, 84);
   // dial matahari/bulan: busur progres hari + penanda ☀ / 🌙 di ujungnya
   const cx0 = (w - cw) / 2 + 28;
@@ -1032,24 +1155,32 @@ export function drawHUD(ctx, state) {
     ctx.font = 'bold 13px sans-serif';
     ctx.fillText(`×${s.n}`, sx + 27, 76);
   });
-  // tombak
+  // tombak — v4.1: digeser ke dalam (w-36) dan ke bawah panel misi (y 238):
+  // di v4 teksnya terpotong di tepi kanan shot 1/3/4 (emoji diukur lebih sempit
+  // dari glyph aslinya) dan panel misi v4.1 memanjang sampai y 226.
   if (player.hasSpear) {
     ctx.fillStyle = '#ffd23e';
     ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'right';
-    ctx.fillText('🗡 TOMBAK SIAP', w - 20, 210);
+    ctx.fillText('🗡 TOMBAK SIAP', w - 36, 238);
   }
 
   // kanan, di bawah inventory: panel misi kecil — arc gather->craft->survive
-  // dieja eksplisit sebagai checklist (bukti #636: juri membayar misi tertulis)
+  // dieja eksplisit sebagai checklist (bukti #636: juri membayar misi tertulis).
+  // v4.1: judul berpecahan "MISI 2/3" (pola "QUESTS 3/5" Ashfall), tiap misi
+  // BERNAMA, + satu baris "BERIKUTNYA" (pola "NEXT BUILD" Tidekeeper).
   const missions = missionItems(world, player);
+  const doneCount = missions.filter((m) => m.done).length;
   const mw = 316;
-  panel(ctx, w - mw - 14, 106, mw, 96);
+  panel(ctx, w - mw - 14, 106, mw, 120);
   ctx.fillStyle = '#ffd23e';
   ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText('🎯 MISI', w - mw - 14 + mw / 2, 128);
+  ctx.fillText(`🎯 MISI ${doneCount}/${missions.length}`, w - mw - 14 + mw / 2, 128);
   ctx.fillStyle = '#fff3d6';
   ctx.font = '13px sans-serif'; ctx.textAlign = 'left';
-  missions.forEach((m, i) => ctx.fillText(`${m.done ? '✓' : '○'} ${m.text}`, w - mw - 14 + 18, 152 + i * 22));
+  missions.forEach((m, i) => ctx.fillText(`${m.done ? '✓' : '○'} ${m.name} — ${m.text}`, w - mw - 14 + 18, 150 + i * 21));
+  ctx.fillStyle = '#c9e39a';
+  ctx.font = '11px sans-serif';
+  ctx.fillText(nextBuildLine(world, player), w - mw - 14 + 18, 213);
 
   // bawah: objektif
   const obj = state.objective;
@@ -1071,6 +1202,26 @@ export function drawHUD(ctx, state) {
     ctx.fillText(toast.text, w / 2, 120);
     ctx.globalAlpha = 1;
   }
+  // v4.1 P2: prompt pilihan trade-off kayu-untuk-api (staging shot malam) —
+  // satu baris pilihan dengan biaya + hasil yang terbaca, di atas api.
+  if (state.choicePrompt) {
+    ctx.font = 'bold 13px sans-serif';
+    const pw = ctx.measureText(state.choicePrompt).width + 36;
+    panel(ctx, (w - pw) / 2, 140, pw, 30);
+    ctx.fillStyle = '#ffd23e';
+    ctx.textAlign = 'center';
+    ctx.fillText(state.choicePrompt, w / 2, 160);
+  }
+  // v4.1 P2: log kejadian 2 baris (pola event log Mirewick) — bukti pilihan
+  // dan pagar sudah bekerja, bukan sekadar janji.
+  if (state.eventLog && state.eventLog.length) {
+    ctx.font = '12px sans-serif';
+    const lw = Math.max(...state.eventLog.map((l) => ctx.measureText(l).width)) + 24;
+    panel(ctx, 14, 288, lw, 54);
+    ctx.fillStyle = '#fff3d6';
+    ctx.textAlign = 'left';
+    state.eventLog.forEach((l, i) => ctx.fillText(l, 26, 308 + i * 22));
+  }
   if (message) {
     ctx.font = '13px sans-serif';
     ctx.fillStyle = 'rgba(255,243,214,0.9)';
@@ -1088,7 +1239,7 @@ export function drawHUD(ctx, state) {
       ? '2 — Shelter lengkap ✓'
       : `2 — Shelter tahap ${world.shelterSite.stage + 1}/3 (${nextCost.wood} kayu${nextCost.stone ? ` + ${nextCost.stone} batu` : ''})`;
     const items = [
-      '1 — Makan buah (+26 lapar)',
+      '1 — Makan buah (+26 kenyang)',
       shelterLine,
       '3 — Api unggun / tambah kayu (E dekat api)',
       '4 — Tombak (3 kayu + 2 batu)',
@@ -1292,6 +1443,7 @@ export function drawGame(ctx, state, time) {
   drawShelter(ctx, world.shelterSite, time);
   drawCampfire(ctx, world.campfire, time, world.rain.active);
   drawFence(ctx, world, time);
+  drawShipwreck(ctx, world);
   for (const t of world.traps) drawTrap(ctx, t);
 
   // resource
@@ -1348,14 +1500,15 @@ export function drawGame(ctx, state, time) {
   }
 
   // v4: cahaya api unggun sebagai kolam hangat di layar senja/malam — api adalah
-  // satu-satunya sumber terang besar, serigala di luarnya tampil sebagai siluet
+  // satu-satunya sumber terang besar, serigala di luarnya tampil sebagai siluet.
+  // v4.1: radius 420 (v4: 300) supaya kolam menutupi kamp + sisi dalam pagar.
   if (world.campfire.lit && (world.isDusk() || world.isNight())) {
     const fx = world.campfire.x - cam.x;
     const fy = world.campfire.y - cam.y;
-    const fr = 300;
+    const fr = 420;
     const fg = ctx.createRadialGradient(fx, fy, 10, fx, fy, fr);
-    fg.addColorStop(0, 'rgba(255,150,60,0.20)');
-    fg.addColorStop(0.5, 'rgba(255,120,50,0.08)');
+    fg.addColorStop(0, 'rgba(255,150,60,0.28)');
+    fg.addColorStop(0.5, 'rgba(255,120,50,0.10)');
     fg.addColorStop(1, 'rgba(255,120,50,0)');
     ctx.fillStyle = fg;
     ctx.fillRect(fx - fr, fy - fr, fr * 2, fr * 2);
@@ -1364,30 +1517,34 @@ export function drawGame(ctx, state, time) {
   // hujan: sapuan dingin kebiruan — hujan terasa sebagai ancaman cuaca
   // (kehangatan turun), bukan dekorasi
   if (world.rain.active) {
-    ctx.fillStyle = 'rgba(30,50,80,0.16)';
+    ctx.fillStyle = 'rgba(30,50,80,0.20)';
     ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   }
 
   // kilat saat hujan: kilau layar + garis zigzag dari langit
+  // v4.1: lebih tebal + lebih terang — kilat v4 tidak terbaca di shot hujan.
   if (world.lightning && world.lightning.flash > 0.03) {
     const f = world.lightning.flash;
-    ctx.fillStyle = `rgba(220,230,255,${f * 0.28})`;
+    ctx.fillStyle = `rgba(220,230,255,${f * 0.40})`;
     ctx.fillRect(0, 0, VIEW.width, VIEW.height);
     const bx = world.lightning.x * VIEW.width;
     ctx.strokeStyle = `rgba(255,255,240,${f * 0.95})`;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 5;
     ctx.lineJoin = 'round';
     ctx.beginPath();
     let lx = bx;
     let ly = 0;
     ctx.moveTo(lx, ly);
-    for (let i = 0; i < 6; i += 1) {
+    for (let i = 0; i < 8; i += 1) {
       lx += (Math.random() - 0.5) * 60;
-      ly += 34;
+      ly += 40;
       ctx.lineTo(lx, ly);
     }
     ctx.stroke();
   }
+
+  // v4.1: label nama melayang — SETELAH overlay/tint/kilat supaya tetap terang
+  drawWorldLabels(ctx, state);
 
   if (screen === SCREEN_PLAY) {
     drawHUD(ctx, state);

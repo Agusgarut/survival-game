@@ -123,21 +123,59 @@ export function cookMeat(world, player) {
 // Misi yang dieja eksplisit untuk panel HUD v4: pagar, daging masak, malam.
 // Juri membayar arc gather -> craft -> survive yang terlihat sebagai checklist,
 // jadi tiap baris punya status selesai/belum + progres angka yang sebenarnya.
+// v4.1: tiap misi punya NAMA (pola 7 quest bernama Emberlight) — dan nama tiap
+// malam ("Malam Pertama" dst., pola "NIGHT 7/7 · THE LONG NIGHT" Hearthmoor).
+// Field `text` dipertahankan verbatim seperti v4 (tes v4 membacanya).
 export function missionItems(world, player) {
   const nightNum = Math.min(world.day, DAY.nightsToWin);
+  const nightName = nightNum >= 3 ? 'Malam Terakhir' : nightNum === 2 ? 'Malam Kedua' : 'Malam Pertama';
   const fenceDone = world.fence.built;
   const cooked = player.inv.cooked || 0;
   return [
     {
       done: fenceDone,
+      name: 'Benteng Kayu',
       text: fenceDone ? 'Pagar kayu berdiri' : `Pagar kayu — kayu ${Math.min(player.inv.wood || 0, 8)}/8`,
     },
     {
       done: cooked > 0,
+      name: 'Daging Panggang',
       text: cooked > 0 ? `Daging masak ${Math.min(cooked, 1)}/1` : 'Masak daging di api unggun',
     },
-    { done: false, text: `Bertahan malam ${nightNum}/3` },
+    { done: false, name: nightName, text: `Bertahan malam ${nightNum}/3` },
   ];
+}
+
+// Hitungan bangunan untuk strip statistik (pola "built 2" Tidekeeper).
+export function builtCount(world) {
+  return (world.shelterSite.stage > 0 ? 1 : 0)
+    + (world.campfire.built ? 1 : 0)
+    + (world.fence.built ? 1 : 0)
+    + (world.traps ? world.traps.length : 0);
+}
+
+// Baris "BERIKUTNYA" di panel misi — resep berikutnya + biayanya
+// (pola "NEXT BUILD" Tidekeeper): kedalaman dibaca dari angka "berikutnya".
+export function nextBuildLine(world, player) {
+  const site = world.shelterSite;
+  if (site.stage < site.maxStage) {
+    const cost = shelterStageCost(site.stage);
+    return `BERIKUTNYA: Shelter tahap ${site.stage + 1}/3 (${cost.wood} kayu${cost.stone ? ` + ${cost.stone} batu` : ''})`;
+  }
+  if (!player.hasSpear) return 'BERIKUTNYA: Tombak (3 kayu + 2 batu)';
+  if (!world.fence.built) return 'BERIKUTNYA: Pagar kayu (8 kayu)';
+  if ((world.traps ? world.traps.length : 0) < 2) return 'BERIKUTNYA: Perangkap (4 kayu)';
+  return 'BERIKUTNYA: Masak daging di api';
+}
+
+// Prompt pilihan trade-off kayu-untuk-api (pola "CHOICE — FIRE OR WALL?" Hearthmoor).
+// Mekaniknya sudah ada: bakar 2 kayu -> hangat +8 & bahan bakar +45 (refuelFire),
+// pagar butuh 8 kayu. Prompt ini hanya mengeja pilihan itu di layar —
+// kriteria 2 menuntut "choices that spend one resource to save another" TERLIHAT.
+export function tradeoffChoice(world, player) {
+  const wood = player.inv.wood || 0;
+  if (!world.campfire.lit || wood <= 0) return null;
+  return `🔥 PILIHAN — KAYU ${wood}: [E] BAKAR 2 → HANGAT +8 & API +45  •  SIMPAN UNTUK PAGAR (8 KAYU)`;
 }
 
 // Objektif dinamis: apa yang paling masuk akal dikerjakan sekarang.

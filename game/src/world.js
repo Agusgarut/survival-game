@@ -139,12 +139,14 @@ export function createWorld(seed) {
     isNight() { const t = this.time; return t >= DAY.nightStart && t < DAY.nightEnd; },
     isDusk() { const t = this.time; return t >= DAY.duskStart && t < DAY.nightStart; },
     // 0 = siang terang, 1 = malam paling gelap
+    // v4.1: kurva digelapkan — tetangga terkuat ~85% hitam di luar cahaya api,
+    // sementara v4 hanya ~0.47 alpha di malam (shot malam terbaca seperti siang).
     darkness() {
       const t = this.time;
       if (t < DAY.duskStart) return 0;
-      if (t < DAY.nightStart) return (t - DAY.duskStart) / (DAY.nightStart - DAY.duskStart) * 0.55;
-      if (t < DAY.nightEnd) return 0.55 + (t - DAY.nightStart) / (DAY.nightEnd - DAY.nightStart) * 0.35;
-      return 0.9 - (t - DAY.nightEnd) / (1 - DAY.nightEnd) * 0.9;
+      if (t < DAY.nightStart) return (t - DAY.duskStart) / (DAY.nightStart - DAY.duskStart) * 0.78;
+      if (t < DAY.nightEnd) return 0.78 + (t - DAY.nightStart) / (DAY.nightEnd - DAY.nightStart) * 0.20;
+      return 0.98 - (t - DAY.nightEnd) / (1 - DAY.nightEnd) * 0.98;
     },
     sunPosition() {
       // matahari melengkung dari timur ke barat sepanjang siang
@@ -303,9 +305,12 @@ export function createWorld(seed) {
         this.footprints[i].life -= dt * 0.12;
         if (this.footprints[i].life <= 0) this.footprints.splice(i, 1);
       }
-      // kilat: saat hujan, timer habis -> flash + posisi acak, lalu mereda pelan
+      // kilat: saat hujan, timer habis -> flash + posisi acak, lalu mereda pelan.
+      // freezeTime (staging shot) membekukan kilat juga — kilat yang dipentaskan
+      // harus tetap menyambar saat screenshot diambil, bukan mereda duluan
+      // (v4: flash 1 mereda 0.35/dtk dan hilang sebelum capture ~2-3 dtk).
       const L = this.lightning;
-      if (this.rain.active) {
+      if (this.rain.active && !this.freezeTime) {
         L.timer -= dt;
         if (L.timer <= 0) {
           L.flash = 1;
@@ -313,7 +318,7 @@ export function createWorld(seed) {
           L.timer = 4 + Math.random() * 6;
         }
       }
-      if (L.flash > 0) L.flash = Math.max(0, L.flash - dt * 0.35);
+      if (L.flash > 0 && !this.freezeTime) L.flash = Math.max(0, L.flash - dt * 0.35);
       // burung terbang melintasi pulau, kupu-kupu berputar di sekitar bunga
       for (const b of this.birds) {
         b.x += b.dir * b.speed * dt;
